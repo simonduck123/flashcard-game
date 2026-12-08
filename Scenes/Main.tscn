@@ -1,3 +1,82 @@
-[gd_scene format=3 uid="uid://icanvv0r5joe"]
+[gd_scene load_steps=2 format=3 uid="uid://icanvv0r5joe"]
+
+[ext_resource type="Script" path="res://Scripts/main.gd" id="1_main"]
 
 [node name="Main" type="Node2D" unique_id=1851264212]
+script = ExtResource("1_main")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Root" type="MarginContainer" parent="UI"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 40
+theme_override_constants/margin_top = 40
+theme_override_constants/margin_right = 40
+theme_override_constants/margin_bottom = 40
+
+[node name="Card" type="VBoxContainer" parent="UI/Root"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 16
+
+[node name="WordLabel" type="Label" parent="UI/Root/Card"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 64
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="TranslationLabel" type="Label" parent="UI/Root/Card"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 40
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ExampleLabel" type="Label" parent="UI/Root/Card"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Buttons" type="HBoxContainer" parent="UI/Root/Card"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="DrawButton" type="Button" parent="UI/Root/Card/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 48)
+layout_mode = 2
+focus_mode = 0
+text = "Draw card"
+
+[node name="RevealButton" type="Button" parent="UI/Root/Card/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 48)
+layout_mode = 2
+focus_mode = 0
+text = "Reveal"
+
+[node name="ReviewedButton" type="Button" parent="UI/Root/Card/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 48)
+layout_mode = 2
+focus_mode = 0
+text = "Mark reviewed"
+
+[node name="StatusLabel" type="Label" parent="UI/Root/Card"]
+unique_name_in_owner = true
+layout_mode = 2
+horizontal_alignment = 1
+
+[node name="HintLabel" type="Label" parent="UI/Root/Card"]
+layout_mode = 2
+modulate = Color(1, 1, 1, 0.6)
+text = "Space / Enter: draw, reveal, mark reviewed"
+horizontal_alignment = 1
