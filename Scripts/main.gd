@@ -1,0 +1,121 @@
+extends Node2D
+## Loads a deck from CSV and lets the player draw random cards, reveal the
+## translation and mark the card as reviewed. Nothing is saved yet.
+
+const DECK_PATH := "res://decks/german_basics.csv"
+
+enum State { IDLE, SHOWING_WORD, REVEALED }
+
+var cards: Array[Dictionary] = []   # each: {word, translation, example}
+var draw_pile: Array[int] = []      # indices into cards, shuffled
+var current := -1
+var reviewed_count := 0
+var state := State.IDLE
+
+@onready var word_label: Label = %WordLabel
+@onready var translation_label: Label = %TranslationLabel
+@onready var example_label: Label = %ExampleLabel
+@onready var status_label: Label = %StatusLabel
+@onready var draw_button: Button = %DrawButton
+@onready var reveal_button: Button = %RevealButton
+@onready var reviewed_button: Button = %ReviewedButton
+
+
+func _ready() -> void:
+	randomize()
+	cards = load_deck(DECK_PATH)
+	draw_button.pressed.connect(draw_card)
+	reveal_button.pressed.connect(reveal_card)
+	reviewed_button.pressed.connect(mark_reviewed)
+	if cards.is_empty():
+		word_label.text = "No cards found"
+		status_label.text = "Could not load %s" % DECK_PATH
+		draw_button.disabled = true
+		reveal_button.disabled = true
+		reviewed_button.disabled = true
+		return
+	_refill_pile()
+	word_label.text = "Press Draw to start"
+	_update_ui()
+
+
+## Space or Enter does the next step: draw, reveal, then mark reviewed.
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+		match state:
+			State.IDLE:
+				draw_card()
+			State.SHOWING_WORD:
+				reveal_card()
+			State.REVEALED:
+				mark_reviewed()
+		get_viewport().set_input_as_handled()
+
+
+func load_deck(path: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_error("Could not open deck %s: %s" % [path, error_string(FileAccess.get_open_error())])
+		return result
+	var header := file.get_csv_line()
+	while not file.eof_reached():
+		var row := file.get_csv_line()
+		if row.size() < 2 or row[0].strip_edges().is_empty():
+			continue
+		var card := {}
+		for i in header.size():
+			card[header[i].strip_edges()] = row[i].strip_edges() if i < row.size() else ""
+		result.append(card)
+	return result
+
+
+func draw_card() -> void:
+	if cards.is_empty():
+		return
+	if draw_pile.is_empty():
+		_refill_pile()
+	current = draw_pile.pop_back()
+	var card := cards[current]
+	word_label.text = card.get("word", "")
+	translation_label.text = ""
+	example_label.text = ""
+	state = State.SHOWING_WORD
+	_update_ui()
+
+
+func reveal_card() -> void:
+	if state != State.SHOWING_WORD:
+		return
+	var card := cards[current]
+	translation_label.text = card.get("translation", "")
+	example_label.text = card.get("example", "")
+	state = State.REVEALED
+	_update_ui()
+
+
+## Counts the card as reviewed for this session and draws the next one.
+func mark_reviewed() -> void:
+	if state != State.REVEALED:
+		return
+	reviewed_count += 1
+	draw_card()
+
+
+func _refill_pile() -> void:
+	draw_pile.clear()
+	for i in cards.size():
+		draw_pile.append(i)
+	draw_pile.shuffle()
+	# Avoid drawing the same card twice in a row across a reshuffle.
+	if draw_pile.size() > 1 and draw_pile.back() == current:
+		draw_pile.reverse()
+
+
+func _update_ui() -> void:
+	draw_button.disabled = state == State.SHOWING_WORD
+	reveal_button.disabled = state != State.SHOWING_WORD
+	reviewed_button.disabled = state != State.REVEALED
+	status_label.text = "Reviewed: %d   |   Left in pile: %d / %d" % [reviewed_count, draw_pile.size(), cards.size()]
