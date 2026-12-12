@@ -3,8 +3,9 @@ extends Node2D
 ## a hand at the bottom of the screen. Dragging a card up plays it: the player
 ## answers a multiple choice question, and a correct answer raises the
 ## player's attack damage and performs the card's attack (standard, split or
-## combo). Beating an enemy ends the round and adds new cards to the deck.
-## Nothing is saved yet.
+## combo). A turn is at least two cards, then the enemies hit back. Beating
+## every enemy ends the round, adds new cards to the deck and spawns a
+## harder group. Nothing is saved yet.
 
 const DECK_PATH := "res://decks/german_basics.csv"
 const HAND_SIZE := 4
@@ -17,6 +18,8 @@ const BASE_ATTACK := 10
 const START_DECK_SIZE := 8
 const CARDS_PER_ROUND := 3
 const STRIKE_DELAY := 0.12
+## Cards the player may always play in a turn. A combo allows more.
+const TURN_CARDS := 2
 
 var cards: Array[Dictionary] = []   # every card in the CSV: {word, translation, example, power, multiplier}
 var pool: Array[Dictionary] = []    # cards the player has not been given yet
@@ -29,9 +32,11 @@ var wrong_count := 0
 var total_damage := 0
 var attack_damage := BASE_ATTACK
 var round_number := 1
-## Cards of the same type answered correctly in a row stack up.
+## Cards of the same type answered correctly in a row within one turn
+## stack up into a combo.
 var stack_type := ""
 var stack_count := 0
+var plays_this_turn := 0
 var busy := false
 
 @onready var track: Track = %Track
@@ -54,10 +59,10 @@ func _ready() -> void:
 	pool.shuffle()
 	_gain_cards(START_DECK_SIZE)
 	hand.resize(HAND_SIZE)
-	for slot in HAND_SIZE:
-		_deal(slot)
+	track.player.died.connect(_game_over)
+	track.spawn_round(round_number)
 	_layout_hand()
-	_update_status()
+	_start_turn()
 
 
 func load_deck(path: String) -> Array[Dictionary]:
@@ -131,15 +136,15 @@ func _on_card_dropped(card: CardView) -> void:
 
 
 ## A right answer raises the player's attack and performs the card's attack.
-## Either way the card goes back to the deck and a new one is drawn.
+## Either way the card is used up for this turn.
 func _on_quiz_finished(correct: bool) -> void:
 	var card := played
-	var slot := hand.find(card)
 	var fade := card.create_tween()
 	fade.tween_property(card, "modulate:a", 0.0, 0.2)
 	fade.tween_callback(card.queue_free)
+	hand[hand.find(card)] = null
 	played = null
-	hand[slot] = null
+	plays_this_turn += 1
 
 	if correct:
 		correct_count += 1
@@ -148,18 +153,43 @@ func _on_quiz_finished(correct: bool) -> void:
 		stack_count = stack_count + 1 if type == stack_type else 1
 		stack_type = type
 		_update_status()
-		var beaten_before := track.defeated
 		await _perform_attack(type, stack_count)
 		# Give the last enemy hit time to fall over.
 		await get_tree().create_timer(0.6).timeout
-		if track.defeated > beaten_before:
-			await _end_round()
 	else:
 		wrong_count += 1
 		stack_type = ""
 		stack_count = 0
 
-	_deal(slot)
+	if track.enemies.is_empty():
+		await _end_round()
+		_start_turn()
+	elif turn_is_over():
+		_update_status("Enemy turn")
+		await track.enemy_turn()
+		if track.player.is_alive():
+			_start_turn()
+	else:
+		_set_busy(false)
+		_update_status()
+
+
+## The turn ends when the hand is empty, or once the player has played
+## their cards for the turn and the last card did not continue a combo.
+func turn_is_over() -> bool:
+	if hand.all(func(c: CardView) -> bool: return c == null):
+		return true
+	return plays_this_turn >= TURN_CARDS and stack_count < 2
+
+
+## Starts the player's turn with a full hand and no combo.
+func _start_turn() -> void:
+	plays_this_turn = 0
+	stack_type = ""
+	stack_count = 0
+	for slot in HAND_SIZE:
+		if hand[slot] == null:
+			_deal(slot)
 	_set_busy(false)
 	_update_status()
 
@@ -188,13 +218,24 @@ func _perform_attack(type: String, stack: int) -> void:
 		await get_tree().create_timer(STRIKE_DELAY).timeout
 
 
-## Beating an enemy ends the round and adds new cards to the deck.
+## Beating every enemy ends the round: new cards join the deck and a
+## harder group of enemies appears.
 func _end_round() -> void:
 	var gained := _gain_cards(CARDS_PER_ROUND)
+	var text := "Round %d complete!" % round_number
 	if not gained.is_empty():
-		reward.show_cards("Round %d complete!\nNew cards for your deck" % round_number, gained)
-		await reward.closed
+		text += "\nNew cards for your deck"
+	reward.show_cards(text, gained)
+	await reward.closed
 	round_number += 1
+	track.spawn_round(round_number)
+
+
+func _game_over() -> void:
+	_update_status("Defeated")
+	reward.show_cards("You were defeated\nin round %d" % round_number, [], "Try again")
+	await reward.closed
+	get_tree().reload_current_scene()
 
 
 ## Moves up to `count` cards from the pool into the player's deck, each with
@@ -247,10 +288,17 @@ func _to_int(text: String, fallback: int) -> int:
 	return text.to_int() if text.is_valid_int() else fallback
 
 
-func _update_status() -> void:
+func _update_status(hint := "") -> void:
 	track.title = "Round %d" % round_number
 	track.queue_redraw()
-	var stack := ""
-	if stack_count > 1:
-		stack = "   |   %s stack x%d" % [CardView.ATTACKS[stack_type].name, stack_count]
-	status_label.text = "Attack: %d   |   Deck: %d / %d%s" % [attack_damage, deck.size(), cards.size(), stack]
+	status_label.text = "HP: %d / %d   |   Attack: %d   |   Deck: %d / %d" % [track.player.hp, track.player.max_hp, attack_damage, deck.size(), cards.size()]
+	if hint.is_empty():
+		if stack_count >= 2:
+			hint = "%s chain x%d! Play another %s to keep it going" % [CardView.ATTACKS[stack_type].name, stack_count, CardView.ATTACKS[stack_type].name]
+		elif plays_this_turn == 0:
+			hint = "Your turn: drag a card up to play it"
+		elif stack_count == 1:
+			hint = "One more card. Match the type to start a combo"
+		else:
+			hint = "One more card this turn"
+	hint_label.text = hint
