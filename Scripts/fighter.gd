@@ -12,6 +12,8 @@ var max_hp := 1
 var hp := 1
 var body_color := Color.WHITE
 var is_player := false
+## Damage this fighter deals when it attacks. Only used by enemies for now.
+var attack := 0
 
 
 func setup(p_name: String, p_hp: int, p_color: Color, p_is_player := false) -> Fighter:
@@ -63,6 +65,8 @@ func _draw() -> void:
 	filled.size.x *= float(hp) / float(max_hp)
 	draw_rect(filled, Color(0.3, 0.85, 0.35) if is_player else Color(0.9, 0.25, 0.25))
 	draw_string(font, Vector2(-60, -BODY_SIZE.y - 24), "%d / %d" % [hp, max_hp], HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color(1, 1, 1, 0.8))
+	if attack > 0:
+		draw_string(font, Vector2(-60, 22), "ATK %d" % attack, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, Color(1, 0.6, 0.5))
 
 
 func _show_damage(amount: int) -> void:

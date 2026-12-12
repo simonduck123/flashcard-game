@@ -1,11 +1,13 @@
 class_name Reward
 extends Control
-## Shown when a round ends: the new cards that were added to the deck.
+## A panel shown between rounds with the new cards that were added to the
+## deck. Also used for the game over message.
 
 signal closed
 
 var _title: Label
 var _cards_box: HBoxContainer
+var _button: Button
 
 
 func _ready() -> void:
@@ -46,6 +48,7 @@ func _ready() -> void:
 	box.add_child(_cards_box)
 
 	var button := Button.new()
+	_button = button
 	button.text = "Continue"
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size = Vector2(0, 88)
@@ -54,8 +57,9 @@ func _ready() -> void:
 	box.add_child(button)
 
 
-func show_cards(title: String, cards: Array[Dictionary]) -> void:
+func show_cards(title: String, cards: Array[Dictionary], button_text := "Continue") -> void:
 	_title.text = title
+	_button.text = button_text
 	for old in _cards_box.get_children():
 		old.queue_free()
 	for card in cards:

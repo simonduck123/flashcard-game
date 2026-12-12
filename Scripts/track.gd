@@ -3,14 +3,23 @@ extends Node2D
 ## The left-to-right track across the middle of the screen. The player stands
 ## on the left and walks forward to the next enemy after each one is beaten.
 
-signal wave_cleared(wave: int)
-
-## Enemies in one wave: [name, hp, color]. Placeholder values to tune later.
-const WAVE := [
-	["Slime", 30, Color(0.35, 0.75, 0.4)],
-	["Bat", 40, Color(0.5, 0.35, 0.7)],
-	["Goblin", 50, Color(0.7, 0.5, 0.25)],
+## Looks of the enemies when a round has several: [name, color].
+const SMALL_ENEMIES := [
+	["Slime", Color(0.35, 0.75, 0.4)],
+	["Bat", Color(0.5, 0.35, 0.7)],
+	["Goblin", Color(0.7, 0.5, 0.25)],
 ]
+## Look of the enemy when it stands alone.
+const BIG_ENEMY := ["Ogre", Color(0.75, 0.3, 0.3)]
+const MAX_ENEMIES := 3
+## Total HP and total attack of all enemies in round 1. Placeholder values.
+const ROUND_HP := 60.0
+const ROUND_ATTACK := 6.0
+## Each round adds this share of the round 1 totals.
+const ROUND_GROWTH := 0.25
+## A group gets a bit more than an even share, since Split hits all of them.
+const GROUP_BONUS := 1.15
+const PLAYER_HP := 100
 ## Where things stand, as a fraction of the screen width.
 const ENEMY_SLOTS := [0.45, 0.65, 0.85]
 const PLAYER_GAP := 0.33
@@ -18,37 +27,47 @@ const PLAYER_GAP := 0.33
 const GROUND := 0.45
 ## Characters are drawn larger so they read well on a phone.
 const FIGHTER_SCALE := Vector2(1.5, 1.5)
+const BIG_SCALE := Vector2(2.1, 2.1)
 
 var player: Fighter
 var enemies: Array[Fighter] = []
-var wave := 0
-## How many enemies have been beaten so far. Each one ends a round.
-var defeated := 0
 ## Text drawn at the top of the screen, set by the main script.
 var title := ""
 var _lunge: Tween
 
 
 func _ready() -> void:
-	player = Fighter.new().setup("You", 10, Color(0.3, 0.55, 0.9), true)
+	player = Fighter.new().setup("You", PLAYER_HP, Color(0.3, 0.55, 0.9), true)
 	player.scale = FIGHTER_SCALE
 	add_child(player)
 	get_viewport().size_changed.connect(_layout)
-	spawn_wave()
+	_layout()
 
 
-func spawn_wave() -> void:
-	wave += 1
-	for i in WAVE.size():
-		var data: Array = WAVE[i]
-		var enemy := Fighter.new().setup(data[0], data[1], data[2])
+## HP and attack of each enemy for a round with `count` enemies.
+## Later rounds are harder; several enemies share the round's totals.
+static func enemy_stats(round_number: int, count: int) -> Dictionary:
+	var growth := 1.0 + ROUND_GROWTH * (round_number - 1)
+	var share := 1.0 / count if count == 1 else GROUP_BONUS / count
+	return {
+		"hp": maxi(1, roundi(ROUND_HP * growth * share)),
+		"attack": maxi(1, roundi(ROUND_ATTACK * growth * share)),
+	}
+
+
+## Puts a new group of 1 to 3 enemies on the track.
+func spawn_round(round_number: int, count: int = randi_range(1, MAX_ENEMIES)) -> void:
+	var stats := enemy_stats(round_number, count)
+	for i in count:
+		var look: Array = BIG_ENEMY if count == 1 else SMALL_ENEMIES[i]
+		var enemy := Fighter.new().setup(look[0], stats.hp, look[1])
+		enemy.attack = stats.attack
 		enemy.set_meta("slot", ENEMY_SLOTS[i])
-		enemy.scale = FIGHTER_SCALE
+		enemy.scale = BIG_SCALE if count == 1 else FIGHTER_SCALE
 		enemy.died.connect(_on_enemy_died.bind(enemy))
 		add_child(enemy)
 		enemies.append(enemy)
 	_layout()
-	queue_redraw()
 
 
 func front_enemy() -> Fighter:
@@ -78,6 +97,23 @@ func attack_all(damage: int) -> int:
 	return targets.size()
 
 
+## Every living enemy hits the player, one after another.
+func enemy_turn() -> void:
+	for enemy: Fighter in enemies.duplicate():
+		if not is_instance_valid(enemy) or not enemy.is_alive() or not player.is_alive():
+			continue
+		var start := enemy.position.x
+		var lunge := enemy.create_tween()
+		lunge.tween_property(enemy, "position:x", start - 30, 0.08)
+		lunge.tween_property(enemy, "position:x", start, 0.12)
+		player.take_damage(enemy.attack)
+		await get_tree().create_timer(0.4).timeout
+
+
+func enemies_left() -> int:
+	return enemies.filter(func(e: Fighter) -> bool: return e.is_alive()).size()
+
+
 func _lunge_player() -> void:
 	if _lunge != null and _lunge.is_running():
 		return
@@ -87,18 +123,10 @@ func _lunge_player() -> void:
 	_lunge.tween_property(player, "position:x", start.x, 0.06)
 
 
-func enemies_left() -> int:
-	return enemies.filter(func(e: Fighter) -> bool: return e.is_alive()).size()
-
-
 func _on_enemy_died(enemy: Fighter) -> void:
 	enemies.erase(enemy)
-	defeated += 1
 	enemy.queue_free()
-	if enemies.is_empty():
-		wave_cleared.emit(wave)
-		spawn_wave()
-	else:
+	if not enemies.is_empty():
 		_walk_player(true)
 
 
