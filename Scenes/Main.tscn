@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3 uid="uid://icanvv0r5joe"]
+[gd_scene load_steps=4 format=3 uid="uid://icanvv0r5joe"]
 
 [ext_resource type="Script" path="res://Scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://Scripts/track.gd" id="2_track"]
+[ext_resource type="Script" path="res://Scripts/quiz.gd" id="3_quiz"]
 
 [node name="Main" type="Node2D" unique_id=1851264212]
 script = ExtResource("1_main")
@@ -12,83 +13,42 @@ script = ExtResource("2_track")
 
 [node name="UI" type="CanvasLayer" parent="."]
 
-[node name="Root" type="MarginContainer" parent="UI"]
+[node name="StatusLabel" type="Label" parent="UI"]
+unique_name_in_owner = true
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 84.0
+offset_bottom = 116.0
+grow_horizontal = 2
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+
+[node name="HintLabel" type="Label" parent="UI"]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.6)
+offset_right = 720.0
+offset_bottom = 32.0
+theme_override_font_sizes/font_size = 22
+text = "Drag a card up to play it"
+horizontal_alignment = 1
+
+[node name="Hand" type="Control" parent="UI"]
+unique_name_in_owner = true
+layout_mode = 3
 anchors_preset = 15
-anchor_top = 0.45
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 40
-theme_override_constants/margin_top = 0
-theme_override_constants/margin_right = 40
-theme_override_constants/margin_bottom = 20
+mouse_filter = 2
 
-[node name="Card" type="VBoxContainer" parent="UI/Root"]
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 8
-
-[node name="WordLabel" type="Label" parent="UI/Root/Card"]
+[node name="Quiz" type="Control" parent="UI"]
 unique_name_in_owner = true
-layout_mode = 2
-theme_override_font_sizes/font_size = 48
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="TranslationLabel" type="Label" parent="UI/Root/Card"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_font_sizes/font_size = 32
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="ExampleLabel" type="Label" parent="UI/Root/Card"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_font_sizes/font_size = 22
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="PowerLabel" type="Label" parent="UI/Root/Card"]
-unique_name_in_owner = true
-layout_mode = 2
-modulate = Color(1, 0.85, 0.2, 1)
-horizontal_alignment = 1
-
-[node name="Buttons" type="HBoxContainer" parent="UI/Root/Card"]
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 12
-
-[node name="DrawButton" type="Button" parent="UI/Root/Card/Buttons"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 48)
-layout_mode = 2
-focus_mode = 0
-text = "Draw card"
-
-[node name="RevealButton" type="Button" parent="UI/Root/Card/Buttons"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 48)
-layout_mode = 2
-focus_mode = 0
-text = "Reveal"
-
-[node name="ReviewedButton" type="Button" parent="UI/Root/Card/Buttons"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 48)
-layout_mode = 2
-focus_mode = 0
-text = "Play card"
-
-[node name="StatusLabel" type="Label" parent="UI/Root/Card"]
-unique_name_in_owner = true
-layout_mode = 2
-horizontal_alignment = 1
-
-[node name="HintLabel" type="Label" parent="UI/Root/Card"]
-layout_mode = 2
-modulate = Color(1, 1, 1, 0.6)
-text = "Space / Enter: draw, reveal, play card (hits the front enemy)"
-horizontal_alignment = 1
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("3_quiz")
