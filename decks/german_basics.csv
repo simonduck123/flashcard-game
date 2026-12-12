@@ -1,31 +1,31 @@
-word,translation,example
-hallo,hello,"Hallo, wie geht's?"
-tschüss,bye,Tschüss und bis morgen!
-danke,thank you,Danke für deine Hilfe.
-bitte,please,"Einen Kaffee, bitte."
-ja,yes,"Ja, das stimmt."
-nein,no,"Nein, danke."
-das Wasser,water,Ich trinke gern Wasser.
-das Brot,bread,Das Brot ist frisch.
-das Haus,house,Unser Haus ist groß.
-der Hund,dog,Der Hund spielt im Garten.
-die Katze,cat,Die Katze schläft auf dem Sofa.
-das Buch,book,Ich lese ein Buch.
-die Schule,school,Die Kinder gehen zur Schule.
-der Freund,friend,Er ist mein bester Freund.
-die Familie,family,Meine Familie wohnt in Berlin.
-der Tag,day,Heute ist ein schöner Tag.
-die Nacht,night,Gute Nacht!
-die Zeit,time,Ich habe keine Zeit.
-die Stadt,city,Die Stadt ist sehr alt.
-das Auto,car,Das Auto ist rot.
-essen,to eat,Wir essen um sieben Uhr.
-trinken,to drink,Möchtest du etwas trinken?
-gehen,to go,Ich gehe nach Hause.
-sprechen,to speak,Sprichst du Deutsch?
-lernen,to learn,Ich lerne jeden Tag Deutsch.
-groß,big,Der Baum ist sehr groß.
-klein,small,Die Wohnung ist klein.
-gut,good,Das Essen ist gut.
-heute,today,Heute regnet es.
-morgen,tomorrow,Morgen fahre ich nach München.
+word,translation,example,power,multiplier
+hallo,hello,"Hallo, wie geht's?",1,1
+tschüss,bye,Tschüss und bis morgen!,1,1
+danke,thank you,Danke für deine Hilfe.,1,1
+bitte,please,"Einen Kaffee, bitte.",1,1
+ja,yes,"Ja, das stimmt.",1,1
+nein,no,"Nein, danke.",1,1
+das Wasser,water,Ich trinke gern Wasser.,1,1
+das Brot,bread,Das Brot ist frisch.,1,1
+das Haus,house,Unser Haus ist groß.,1,1
+der Hund,dog,Der Hund spielt im Garten.,1,1
+die Katze,cat,Die Katze schläft auf dem Sofa.,1,1
+das Buch,book,Ich lese ein Buch.,1,1
+die Schule,school,Die Kinder gehen zur Schule.,1,1
+der Freund,friend,Er ist mein bester Freund.,1,1
+die Familie,family,Meine Familie wohnt in Berlin.,1,1
+der Tag,day,Heute ist ein schöner Tag.,1,1
+die Nacht,night,Gute Nacht!,1,1
+die Zeit,time,Ich habe keine Zeit.,1,1
+die Stadt,city,Die Stadt ist sehr alt.,1,1
+das Auto,car,Das Auto ist rot.,1,1
+essen,to eat,Wir essen um sieben Uhr.,1,1
+trinken,to drink,Möchtest du etwas trinken?,1,1
+gehen,to go,Ich gehe nach Hause.,1,1
+sprechen,to speak,Sprichst du Deutsch?,1,1
+lernen,to learn,Ich lerne jeden Tag Deutsch.,1,1
+groß,big,Der Baum ist sehr groß.,1,1
+klein,small,Die Wohnung ist klein.,1,1
+gut,good,Das Essen ist gut.,1,1
+heute,today,Heute regnet es.,1,1
+morgen,tomorrow,Morgen fahre ich nach München.,1,1

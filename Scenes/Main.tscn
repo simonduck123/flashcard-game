@@ -1,48 +1,60 @@
-[gd_scene load_steps=2 format=3 uid="uid://icanvv0r5joe"]
+[gd_scene load_steps=3 format=3 uid="uid://icanvv0r5joe"]
 
 [ext_resource type="Script" path="res://Scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://Scripts/track.gd" id="2_track"]
 
 [node name="Main" type="Node2D" unique_id=1851264212]
 script = ExtResource("1_main")
+
+[node name="Track" type="Node2D" parent="."]
+unique_name_in_owner = true
+script = ExtResource("2_track")
 
 [node name="UI" type="CanvasLayer" parent="."]
 
 [node name="Root" type="MarginContainer" parent="UI"]
 anchors_preset = 15
+anchor_top = 0.45
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/margin_left = 40
-theme_override_constants/margin_top = 40
+theme_override_constants/margin_top = 0
 theme_override_constants/margin_right = 40
-theme_override_constants/margin_bottom = 40
+theme_override_constants/margin_bottom = 20
 
 [node name="Card" type="VBoxContainer" parent="UI/Root"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 16
+theme_override_constants/separation = 8
 
 [node name="WordLabel" type="Label" parent="UI/Root/Card"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 64
+theme_override_font_sizes/font_size = 48
 horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="TranslationLabel" type="Label" parent="UI/Root/Card"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 40
+theme_override_font_sizes/font_size = 32
 horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="ExampleLabel" type="Label" parent="UI/Root/Card"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 22
 horizontal_alignment = 1
 autowrap_mode = 3
+
+[node name="PowerLabel" type="Label" parent="UI/Root/Card"]
+unique_name_in_owner = true
+layout_mode = 2
+modulate = Color(1, 0.85, 0.2, 1)
+horizontal_alignment = 1
 
 [node name="Buttons" type="HBoxContainer" parent="UI/Root/Card"]
 layout_mode = 2
@@ -68,7 +80,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(160, 48)
 layout_mode = 2
 focus_mode = 0
-text = "Mark reviewed"
+text = "Play card"
 
 [node name="StatusLabel" type="Label" parent="UI/Root/Card"]
 unique_name_in_owner = true
@@ -78,5 +90,5 @@ horizontal_alignment = 1
 [node name="HintLabel" type="Label" parent="UI/Root/Card"]
 layout_mode = 2
 modulate = Color(1, 1, 1, 0.6)
-text = "Space / Enter: draw, reveal, mark reviewed"
+text = "Space / Enter: draw, reveal, play card (hits the front enemy)"
 horizontal_alignment = 1
