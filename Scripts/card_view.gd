@@ -1,11 +1,20 @@
 class_name CardView
 extends PanelContainer
-## One card in the player's hand. Shows the word with its power and
-## multiplier, and can be dragged with a finger or the mouse.
+## One card in the player's hand. Shows the word, how much attack it adds
+## and its attack type, and can be dragged with a finger or the mouse.
 
 signal dropped(card: CardView)
 
 const CARD_SIZE := Vector2(156, 220)
+
+## The attack types a card can have.
+## percent: share of the player's attack damage dealt by each hit.
+## hits: how many times one card strikes. all: true hits every enemy.
+const ATTACKS := {
+	"standard": {"name": "ATTACK", "info": "100% to one", "percent": 1.0, "hits": 1, "all": false, "color": Color(0.75, 0.2, 0.15)},
+	"split": {"name": "SPLIT", "info": "40% to all", "percent": 0.4, "hits": 1, "all": true, "color": Color(0.15, 0.4, 0.75)},
+	"combo": {"name": "COMBO", "info": "4 hits of 20%", "percent": 0.2, "hits": 4, "all": false, "color": Color(0.5, 0.25, 0.7)},
+}
 
 var data: Dictionary = {}
 ## Set while the card is animating or being asked about, so it can't be grabbed.
@@ -16,13 +25,14 @@ var _grab := Vector2.ZERO
 
 func setup(card: Dictionary) -> CardView:
 	data = card
+	var attack: Dictionary = ATTACKS[card.get("type", "standard")]
 	custom_minimum_size = CARD_SIZE
 	size = CARD_SIZE
 
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.97, 0.94, 0.86)
-	style.border_color = Color(0.25, 0.2, 0.15)
-	style.set_border_width_all(3)
+	style.border_color = attack.color
+	style.set_border_width_all(4)
 	style.set_corner_radius_all(14)
 	style.set_content_margin_all(10)
 	style.shadow_color = Color(0, 0, 0, 0.35)
@@ -37,10 +47,9 @@ func setup(card: Dictionary) -> CardView:
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(top)
-	var power := _label("PWR %d" % card.power, 16, Color(0.75, 0.2, 0.15))
-	power.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(power)
-	top.add_child(_label("x%d" % card.multiplier, 16, Color(0.15, 0.35, 0.75)))
+	var value := _label("+%d ATK" % attack_value(), 16, Color(0.12, 0.1, 0.08, 0.75))
+	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(value)
 
 	var word_text: String = card.get("word", "")
 	var word := _label(word_text, 26 if word_text.length() <= 9 else 21, Color(0.12, 0.1, 0.08))
@@ -52,14 +61,18 @@ func setup(card: Dictionary) -> CardView:
 	word.custom_minimum_size.x = CARD_SIZE.x - 26
 	box.add_child(word)
 
-	var foot := _label("drag up", 13, Color(0.12, 0.1, 0.08, 0.45))
-	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(foot)
+	var type_name := _label(attack.name, 20, attack.color)
+	type_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(type_name)
+	var info := _label(attack.info, 13, Color(0.12, 0.1, 0.08, 0.6))
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(info)
 	size = CARD_SIZE
 	return self
 
 
-func damage() -> int:
+## How much this card adds to the player's attack damage when answered correctly.
+func attack_value() -> int:
 	return data.power * data.multiplier
 
 

@@ -7,9 +7,9 @@ signal wave_cleared(wave: int)
 
 ## Enemies in one wave: [name, hp, color]. Placeholder values to tune later.
 const WAVE := [
-	["Slime", 3, Color(0.35, 0.75, 0.4)],
-	["Bat", 4, Color(0.5, 0.35, 0.7)],
-	["Goblin", 5, Color(0.7, 0.5, 0.25)],
+	["Slime", 30, Color(0.35, 0.75, 0.4)],
+	["Bat", 40, Color(0.5, 0.35, 0.7)],
+	["Goblin", 50, Color(0.7, 0.5, 0.25)],
 ]
 ## Where things stand, as a fraction of the screen width.
 const ENEMY_SLOTS := [0.45, 0.65, 0.85]
@@ -22,6 +22,11 @@ const FIGHTER_SCALE := Vector2(1.5, 1.5)
 var player: Fighter
 var enemies: Array[Fighter] = []
 var wave := 0
+## How many enemies have been beaten so far. Each one ends a round.
+var defeated := 0
+## Text drawn at the top of the screen, set by the main script.
+var title := ""
+var _lunge: Tween
 
 
 func _ready() -> void:
@@ -58,12 +63,28 @@ func attack(damage: int) -> bool:
 	var target := front_enemy()
 	if target == null:
 		return false
-	var lunge := player.create_tween()
-	var start := player.position
-	lunge.tween_property(player, "position:x", start.x + 24, 0.08)
-	lunge.tween_property(player, "position:x", start.x, 0.12)
+	_lunge_player()
 	target.take_damage(damage)
 	return true
+
+
+## Hits every living enemy for the same damage. Returns how many were hit.
+func attack_all(damage: int) -> int:
+	var targets := enemies.filter(func(e: Fighter) -> bool: return e.is_alive())
+	if not targets.is_empty():
+		_lunge_player()
+	for target: Fighter in targets:
+		target.take_damage(damage)
+	return targets.size()
+
+
+func _lunge_player() -> void:
+	if _lunge != null and _lunge.is_running():
+		return
+	var start := player.position
+	_lunge = player.create_tween()
+	_lunge.tween_property(player, "position:x", start.x + 24, 0.05)
+	_lunge.tween_property(player, "position:x", start.x, 0.06)
 
 
 func enemies_left() -> int:
@@ -72,6 +93,7 @@ func enemies_left() -> int:
 
 func _on_enemy_died(enemy: Fighter) -> void:
 	enemies.erase(enemy)
+	defeated += 1
 	enemy.queue_free()
 	if enemies.is_empty():
 		wave_cleared.emit(wave)
@@ -111,4 +133,4 @@ func _draw() -> void:
 	while x <= right:
 		draw_line(Vector2(x, y), Vector2(x, y + 8), Color(1, 1, 1, 0.35), 2.0)
 		x += 40.0
-	draw_string(ThemeDB.fallback_font, Vector2(0, 60), "Wave %d" % wave, HORIZONTAL_ALIGNMENT_CENTER, size.x, 34)
+	draw_string(ThemeDB.fallback_font, Vector2(0, 60), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 34)
