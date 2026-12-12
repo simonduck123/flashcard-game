@@ -1,6 +1,6 @@
 class_name Track
 extends Node2D
-## The left-to-right track in the top part of the screen. The player stands
+## The left-to-right track across the middle of the screen. The player stands
 ## on the left and walks forward to the next enemy after each one is beaten.
 
 signal wave_cleared(wave: int)
@@ -15,7 +15,9 @@ const WAVE := [
 const ENEMY_SLOTS := [0.45, 0.65, 0.85]
 const PLAYER_GAP := 0.33
 ## Height of the track line, as a fraction of the screen height.
-const GROUND := 0.38
+const GROUND := 0.45
+## Characters are drawn larger so they read well on a phone.
+const FIGHTER_SCALE := Vector2(1.5, 1.5)
 
 var player: Fighter
 var enemies: Array[Fighter] = []
@@ -24,6 +26,7 @@ var wave := 0
 
 func _ready() -> void:
 	player = Fighter.new().setup("You", 10, Color(0.3, 0.55, 0.9), true)
+	player.scale = FIGHTER_SCALE
 	add_child(player)
 	get_viewport().size_changed.connect(_layout)
 	spawn_wave()
@@ -35,6 +38,7 @@ func spawn_wave() -> void:
 		var data: Array = WAVE[i]
 		var enemy := Fighter.new().setup(data[0], data[1], data[2])
 		enemy.set_meta("slot", ENEMY_SLOTS[i])
+		enemy.scale = FIGHTER_SCALE
 		enemy.died.connect(_on_enemy_died.bind(enemy))
 		add_child(enemy)
 		enemies.append(enemy)
@@ -107,4 +111,4 @@ func _draw() -> void:
 	while x <= right:
 		draw_line(Vector2(x, y), Vector2(x, y + 8), Color(1, 1, 1, 0.35), 2.0)
 		x += 40.0
-	draw_string(ThemeDB.fallback_font, Vector2(left, 36), "Wave %d" % wave, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
+	draw_string(ThemeDB.fallback_font, Vector2(0, 60), "Wave %d" % wave, HORIZONTAL_ALIGNMENT_CENTER, size.x, 34)

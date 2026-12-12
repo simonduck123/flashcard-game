@@ -1,62 +1,45 @@
 extends Node2D
-## Loads a deck from CSV and lets the player draw random cards, reveal the
-## translation and play the card. Playing a card counts it as reviewed and
-## hits the front enemy on the track for power x multiplier damage.
-## Nothing is saved yet.
+## Loads a deck from CSV and deals a hand of cards at the bottom of the
+## screen. Dragging a card up plays it: the player answers a multiple choice
+## question, and a correct answer hits the front enemy on the track for
+## power x multiplier damage. Nothing is saved yet.
 
 const DECK_PATH := "res://decks/german_basics.csv"
-
-enum State { IDLE, SHOWING_WORD, REVEALED }
+const HAND_SIZE := 4
+const OPTION_COUNT := 4
+const CARD_GAP := 16.0
+const HAND_BOTTOM_MARGIN := 56.0
+## How far above its slot a card must be released to count as played.
+const PLAY_DISTANCE := 130.0
 
 var cards: Array[Dictionary] = []   # each: {word, translation, example, power, multiplier}
 var draw_pile: Array[int] = []      # indices into cards, shuffled
-var current := -1
-var reviewed_count := 0
+var hand: Array[CardView] = []      # one entry per slot, null while empty
+var played: CardView = null         # the card being asked about
+var correct_count := 0
+var wrong_count := 0
 var total_damage := 0
-var state := State.IDLE
 
-@onready var word_label: Label = %WordLabel
-@onready var translation_label: Label = %TranslationLabel
-@onready var example_label: Label = %ExampleLabel
-@onready var power_label: Label = %PowerLabel
-@onready var status_label: Label = %StatusLabel
-@onready var draw_button: Button = %DrawButton
-@onready var reveal_button: Button = %RevealButton
-@onready var reviewed_button: Button = %ReviewedButton
 @onready var track: Track = %Track
+@onready var hand_node: Control = %Hand
+@onready var quiz: Quiz = %Quiz
+@onready var status_label: Label = %StatusLabel
+@onready var hint_label: Label = %HintLabel
 
 
 func _ready() -> void:
 	randomize()
 	cards = load_deck(DECK_PATH)
-	draw_button.pressed.connect(draw_card)
-	reveal_button.pressed.connect(reveal_card)
-	reviewed_button.pressed.connect(mark_reviewed)
+	quiz.finished.connect(_on_quiz_finished)
+	get_viewport().size_changed.connect(_layout_hand)
 	if cards.is_empty():
-		word_label.text = "No cards found"
-		status_label.text = "Could not load %s" % DECK_PATH
-		draw_button.disabled = true
-		reveal_button.disabled = true
-		reviewed_button.disabled = true
+		hint_label.text = "Could not load %s" % DECK_PATH
 		return
-	_refill_pile()
-	word_label.text = "Press Draw to start"
-	_update_ui()
-
-
-## Space or Enter does the next step: draw, reveal, then play the card.
-func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	if event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
-		match state:
-			State.IDLE:
-				draw_card()
-			State.SHOWING_WORD:
-				reveal_card()
-			State.REVEALED:
-				mark_reviewed()
-		get_viewport().set_input_as_handled()
+	hand.resize(HAND_SIZE)
+	for slot in HAND_SIZE:
+		_deal(slot)
+	_layout_hand()
+	_update_status()
 
 
 func load_deck(path: String) -> Array[Dictionary]:
@@ -80,64 +63,103 @@ func load_deck(path: String) -> Array[Dictionary]:
 	return result
 
 
-func draw_card() -> void:
-	if cards.is_empty():
-		return
+## Where the card in `slot` rests, in the hand's coordinates.
+func slot_position(slot: int) -> Vector2:
+	var screen := get_viewport_rect().size
+	var total := HAND_SIZE * CardView.CARD_SIZE.x + (HAND_SIZE - 1) * CARD_GAP
+	var x := (screen.x - total) / 2 + slot * (CardView.CARD_SIZE.x + CARD_GAP)
+	return Vector2(x, screen.y - CardView.CARD_SIZE.y - HAND_BOTTOM_MARGIN)
+
+
+## The translation choices for a card: the right one plus others from the deck.
+func build_options(card: Dictionary) -> Array[String]:
+	var answer: String = card.get("translation", "")
+	var others: Array[String] = []
+	for other in cards:
+		var text: String = other.get("translation", "")
+		if text != answer and not text.is_empty() and not others.has(text):
+			others.append(text)
+	others.shuffle()
+	var options: Array[String] = [answer]
+	options.append_array(others.slice(0, OPTION_COUNT - 1))
+	options.shuffle()
+	return options
+
+
+## Draws a card from the pile into an empty hand slot.
+func _deal(slot: int) -> void:
 	if draw_pile.is_empty():
 		_refill_pile()
-	current = draw_pile.pop_back()
-	var card := cards[current]
-	word_label.text = card.get("word", "")
-	translation_label.text = ""
-	example_label.text = ""
-	power_label.text = "Power %d  x%d" % [card.power, card.multiplier]
-	state = State.SHOWING_WORD
-	_update_ui()
-
-
-func reveal_card() -> void:
-	if state != State.SHOWING_WORD:
+	if draw_pile.is_empty():
 		return
-	var card := cards[current]
-	translation_label.text = card.get("translation", "")
-	example_label.text = card.get("example", "")
-	state = State.REVEALED
-	_update_ui()
+	var card := CardView.new().setup(cards[draw_pile.pop_back()])
+	card.dropped.connect(_on_card_dropped)
+	hand_node.add_child(card)
+	hand[slot] = card
+	var to := slot_position(slot)
+	card.position = Vector2(to.x, get_viewport_rect().size.y + 20)
+	_move_card(card, to)
 
 
-## Plays the card: counts it as reviewed, hits the front enemy for
-## power x multiplier damage, and draws the next card.
-func mark_reviewed() -> void:
-	if state != State.REVEALED:
+func _on_card_dropped(card: CardView) -> void:
+	var slot := hand.find(card)
+	var home := slot_position(slot)
+	if card.position.y > home.y - PLAY_DISTANCE:
+		_move_card(card, home)
 		return
-	reviewed_count += 1
-	var damage := card_damage(cards[current])
-	if track.attack(damage):
-		total_damage += damage
-	draw_card()
+	played = card
+	card.locked = true
+	quiz.ask(card.data.get("word", ""), card.data.get("translation", ""), build_options(card.data))
 
 
-## Damage a card deals when played. Combos and stacking will hook in here later.
-func card_damage(card: Dictionary) -> int:
-	return card.power * card.multiplier
+## A right answer hits the front enemy. Either way the card is used up
+## and a new one is drawn into its slot.
+func _on_quiz_finished(correct: bool) -> void:
+	if correct:
+		correct_count += 1
+		var damage := played.damage()
+		if track.attack(damage):
+			total_damage += damage
+	else:
+		wrong_count += 1
+	var slot := hand.find(played)
+	var fade := played.create_tween()
+	fade.tween_property(played, "modulate:a", 0.0, 0.2)
+	fade.tween_callback(played.queue_free)
+	played = null
+	hand[slot] = null
+	_deal(slot)
+	_update_status()
+
+
+func _move_card(card: CardView, to: Vector2) -> void:
+	card.locked = true
+	var tween := card.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(card, "position", to, 0.2)
+	tween.tween_callback(func() -> void: card.locked = card == played)
+
+
+func _layout_hand() -> void:
+	for slot in hand.size():
+		if hand[slot] != null and hand[slot] != played:
+			hand[slot].position = slot_position(slot)
+	hint_label.position.y = slot_position(0).y - 48
+	hint_label.size.x = get_viewport_rect().size.x
+
+
+## Fills the pile with every card that is not already in the hand.
+func _refill_pile() -> void:
+	var held := hand.filter(func(c: CardView) -> bool: return c != null).map(func(c: CardView) -> Dictionary: return c.data)
+	draw_pile.clear()
+	for i in cards.size():
+		if not held.has(cards[i]):
+			draw_pile.append(i)
+	draw_pile.shuffle()
 
 
 func _to_int(text: String, fallback: int) -> int:
 	return text.to_int() if text.is_valid_int() else fallback
 
 
-func _refill_pile() -> void:
-	draw_pile.clear()
-	for i in cards.size():
-		draw_pile.append(i)
-	draw_pile.shuffle()
-	# Avoid drawing the same card twice in a row across a reshuffle.
-	if draw_pile.size() > 1 and draw_pile.back() == current:
-		draw_pile.reverse()
-
-
-func _update_ui() -> void:
-	draw_button.disabled = state == State.SHOWING_WORD
-	reveal_button.disabled = state != State.SHOWING_WORD
-	reviewed_button.disabled = state != State.REVEALED
-	status_label.text = "Reviewed: %d   |   Left in pile: %d / %d   |   Damage dealt: %d" % [reviewed_count, draw_pile.size(), cards.size(), total_damage]
+func _update_status() -> void:
+	status_label.text = "Correct: %d   |   Wrong: %d   |   Damage: %d" % [correct_count, wrong_count, total_damage]
