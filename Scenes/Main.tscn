@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3 uid="uid://icanvv0r5joe"]
+[gd_scene load_steps=5 format=3 uid="uid://icanvv0r5joe"]
 
 [ext_resource type="Script" path="res://Scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://Scripts/track.gd" id="2_track"]
 [ext_resource type="Script" path="res://Scripts/quiz.gd" id="3_quiz"]
+[ext_resource type="Script" path="res://Scripts/reward.gd" id="4_reward"]
 
 [node name="Main" type="Node2D" unique_id=1851264212]
 script = ExtResource("1_main")
@@ -52,3 +53,14 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("3_quiz")
+
+[node name="Reward" type="Control" parent="UI"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("4_reward")
