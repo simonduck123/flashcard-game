@@ -6,32 +6,32 @@ extends RefCounted
 ## What a card does when its word is answered correctly.
 ## weight: how often a new card rolls this type.
 const CARD_TYPES := {
-	"strike": {"name": "STRIKE", "info": "Hit the front enemy", "color": Color(0.86, 0.26, 0.2), "weight": 6},
-	"sweep": {"name": "SWEEP", "info": "50% to every enemy", "color": Color(0.2, 0.5, 0.92), "weight": 3},
-	"flurry": {"name": "FLURRY", "info": "3 quick hits of 45%", "color": Color(0.62, 0.32, 0.88), "weight": 3},
-	"fire": {"name": "FIRE", "info": "70% hit + burn 3 turns", "color": Color(0.96, 0.5, 0.1), "weight": 2},
-	"guard": {"name": "GUARD", "info": "Shield + a light hit", "color": Color(0.5, 0.58, 0.68), "weight": 2},
-	"heal": {"name": "HEAL", "info": "Heal 12% of max HP", "color": Color(0.22, 0.72, 0.4), "weight": 1},
-	"charge": {"name": "CHARGE", "info": "Your next card x2", "color": Color(0.93, 0.76, 0.14), "weight": 2},
+	"strike": {"help": "One strong hit on the enemy in front, for 100% of your ATK.", "name": "STRIKE", "info": "Hit the front enemy", "color": Color(0.86, 0.26, 0.2), "weight": 6},
+	"sweep": {"help": "Hits every enemy at once for 50% of your ATK. Best against groups.", "name": "SWEEP", "info": "50% to every enemy", "color": Color(0.2, 0.5, 0.92), "weight": 3},
+	"flurry": {"help": "Three fast hits on the front enemy, each 45% of your ATK (135% in total). Every hit can crit or burn on its own.", "name": "FLURRY", "info": "3 quick hits of 45%", "color": Color(0.62, 0.32, 0.88), "weight": 3},
+	"fire": {"help": "Hits the front enemy for 70% of your ATK and sets it on fire. It then burns for 3 turns.", "name": "FIRE", "info": "70% hit + burn 3 turns", "color": Color(0.96, 0.5, 0.1), "weight": 2},
+	"guard": {"help": "Gives you a shield worth 80% of your ATK, plus a light 30% hit. Shield soaks up damage before your HP does.", "name": "GUARD", "info": "Shield + a light hit", "color": Color(0.5, 0.58, 0.68), "weight": 2},
+	"heal": {"help": "Heals you for 12% of your max HP. Deals no damage.", "name": "HEAL", "info": "Heal 12% of max HP", "color": Color(0.22, 0.72, 0.4), "weight": 1},
+	"charge": {"help": "Deals no damage itself, but your next right answer deals double.", "name": "CHARGE", "info": "Your next card x2", "color": Color(0.93, 0.76, 0.14), "weight": 2},
 }
 
 ## Abilities offered on level up. Every ability goes to level 3.
 ## values: the number used at level 1, 2 and 3. desc: formatted with it.
 const ABILITIES := {
-	"sharp": {"name": "Sharp Mind", "desc": "+%d%% damage on every card", "values": [20, 40, 60], "color": Color(0.86, 0.26, 0.2)},
-	"streak": {"name": "Hot Streak", "desc": "Each answer in a streak adds +%d%% more", "values": [5, 10, 15], "color": Color(0.96, 0.5, 0.1)},
-	"vampire": {"name": "Vampire Fangs", "desc": "Heal %d%% of the damage you deal", "values": [6, 12, 18], "color": Color(0.7, 0.12, 0.25)},
-	"thorns": {"name": "Thorns", "desc": "Reflect %d%% of damage you take", "values": [40, 80, 120], "color": Color(0.35, 0.6, 0.25)},
-	"kindling": {"name": "Kindling", "desc": "%d%% chance any hit sets the enemy on fire", "values": [15, 30, 45], "color": Color(0.96, 0.5, 0.1)},
-	"thunder": {"name": "Thunder", "desc": "Every 4th right answer: lightning hits all for %d%%", "values": [60, 110, 160], "color": Color(0.95, 0.85, 0.25)},
-	"second_wind": {"name": "Second Wind", "desc": "Wrong answers still deal %d%% damage", "values": [30, 55, 80], "color": Color(0.5, 0.75, 0.9)},
-	"crit": {"name": "Critical Eye", "desc": "%d%% chance a hit deals double", "values": [12, 24, 36], "color": Color(0.95, 0.3, 0.55)},
-	"quick": {"name": "Quick Draw", "desc": "Answer within 2.5s for +%d%% damage", "values": [25, 50, 80], "color": Color(0.3, 0.85, 0.85)},
-	"iron": {"name": "Iron Skin", "desc": "Start every wave with %d shield", "values": [12, 24, 40], "color": Color(0.5, 0.58, 0.68)},
-	"brain": {"name": "Big Brain", "desc": "+%d%% XP from enemies", "values": [30, 60, 100], "color": Color(0.62, 0.32, 0.88)},
-	"chain": {"name": "Chain Master", "desc": "Same type in a row: +%d%% more chain bonus", "values": [25, 50, 80], "color": Color(0.2, 0.5, 0.92)},
-	"echo": {"name": "Echo", "desc": "%d%% chance a card plays twice", "values": [12, 24, 36], "color": Color(0.85, 0.85, 0.95)},
-	"vitality": {"name": "Vitality", "desc": "+%d max HP and heal that much", "values": [25, 25, 25], "color": Color(0.22, 0.72, 0.4)},
+	"sharp": {"name": "Sharp Mind", "desc": "All your cards and weapons deal +%d%% damage.", "values": [20, 40, 60], "color": Color(0.86, 0.26, 0.2)},
+	"streak": {"name": "Hot Streak", "desc": "A streak is right answers in a row. Each one normally adds +10%% damage. This adds another +%d%% per answer.", "values": [5, 10, 15], "color": Color(0.96, 0.5, 0.1)},
+	"vampire": {"name": "Vampire Fangs", "desc": "Every time you deal damage, you heal %d%% of it.", "values": [6, 12, 18], "color": Color(0.7, 0.12, 0.25)},
+	"thorns": {"name": "Thorns", "desc": "When an enemy hits you, it takes %d%% of that hit back as damage.", "values": [40, 80, 120], "color": Color(0.35, 0.6, 0.25)},
+	"kindling": {"name": "Kindling", "desc": "Every hit has a %d%% chance to set the enemy on fire. A burning enemy loses HP on each of the next 3 turns.", "values": [15, 30, 45], "color": Color(0.96, 0.5, 0.1)},
+	"thunder": {"name": "Thunder", "desc": "On every 4th right answer, lightning hits all enemies for %d%% of your ATK.", "values": [60, 110, 160], "color": Color(0.95, 0.85, 0.25)},
+	"second_wind": {"name": "Second Wind", "desc": "A wrong answer normally does nothing. With this, the card still hits for %d%% of its damage.", "values": [30, 55, 80], "color": Color(0.5, 0.75, 0.9)},
+	"crit": {"name": "Critical Eye", "desc": "Every hit has a %d%% chance to be a critical hit, which deals double damage.", "values": [12, 24, 36], "color": Color(0.95, 0.3, 0.55)},
+	"quick": {"name": "Quick Draw", "desc": "Answer in under 2.5 seconds and that card deals +%d%% damage.", "values": [25, 50, 80], "color": Color(0.3, 0.85, 0.85)},
+	"iron": {"name": "Iron Skin", "desc": "You start every wave with %d shield. Shield soaks up damage before your HP does.", "values": [12, 24, 40], "color": Color(0.5, 0.58, 0.68)},
+	"brain": {"name": "Big Brain", "desc": "Enemies give +%d%% XP, so you level up faster.", "values": [30, 60, 100], "color": Color(0.62, 0.32, 0.88)},
+	"chain": {"name": "Chain Master", "desc": "A chain is the same card type played twice or more in a row. It normally adds +25%% each time. This adds another +%d%%.", "values": [25, 50, 80], "color": Color(0.2, 0.5, 0.92)},
+	"echo": {"name": "Echo", "desc": "Each card you answer right has a %d%% chance to fire a second time for free.", "values": [12, 24, 36], "color": Color(0.85, 0.85, 0.95)},
+	"vitality": {"name": "Vitality", "desc": "Your max HP goes up by %d and you heal that much right away.", "values": [25, 25, 25], "color": Color(0.22, 0.72, 0.4)},
 }
 const MAX_ABILITY_LEVEL := 3
 
@@ -108,68 +108,68 @@ const MAX_WEAPONS := 4
 const MAX_WEAPON_LEVEL := 5
 const WEAPONS := {
 	"sky_lightning": {"name": "Sky Lightning", "every": 3, "color": Color(1, 0.95, 0.4),
-		"desc": "Every 3 right answers, %d bolt(s) fall from the sky for %d%%",
+		"desc": "Every 3 right answers, %d lightning bolt(s) fall on random enemies for %d%% of your ATK each.",
 		"values": [[1, 80], [2, 90], [2, 115], [3, 125], [4, 145]]},
 	"chain_bolt": {"name": "Thunderbolt", "every": 4, "color": Color(0.55, 0.85, 1),
-		"desc": "Every 4 right answers, a bolt jumps %d times for %d%% each",
+		"desc": "Every 4 right answers, a bolt jumps from enemy to enemy %d times, for %d%% of your ATK per jump.",
 		"values": [[2, 70], [3, 80], [3, 100], [4, 110], [5, 130]]},
 	"meteor": {"name": "Meteor", "every": 5, "color": Color(1, 0.45, 0.15),
-		"desc": "Every 5 right answers, a meteor smashes the front enemy for %d%% (+%d%% splash)",
+		"desc": "Every 5 right answers, a meteor hits the front enemy for %d%% of your ATK. The others take %d%% of that.",
 		"values": [[250, 40], [300, 45], [360, 50], [430, 60], [520, 70]]},
 	"boomerang": {"name": "Boomerang", "every": 0, "color": Color(0.85, 0.65, 0.35),
-		"desc": "%d%% chance on a right answer: hits every enemy twice for %d%%",
+		"desc": "Each right answer has a %d%% chance to throw it. It hits every enemy on the way out and on the way back, for %d%% of your ATK each time.",
 		"values": [[30, 35], [40, 40], [50, 45], [60, 50], [70, 60]]},
 	"poison": {"name": "Poison Cloud", "every": 3, "color": Color(0.55, 0.9, 0.3),
-		"desc": "Every 3 right answers, poison all enemies for %d turns (%d%% a turn, stacks)",
+		"desc": "Every 3 right answers, poison all enemies for %d turns. They lose %d%% of your ATK each turn, and new doses add up.",
 		"values": [[4, 25], [4, 30], [5, 40], [5, 50], [6, 60]]},
 	"frost": {"name": "Frost Orb", "every": 4, "color": Color(0.6, 0.9, 1),
-		"desc": "Every 4 right answers, freeze the front enemy %d extra turn(s) and hit %d%%",
+		"desc": "Every 4 right answers, freeze the front enemy so its next attack comes %d turn(s) later, and hit it for %d%% of your ATK.",
 		"values": [[1, 80], [1, 100], [2, 110], [2, 130], [3, 150]]},
 	"blades": {"name": "Spinning Blades", "every": 0, "color": Color(0.8, 0.8, 0.9),
-		"desc": "Every card you play, %d blade(s) hit all enemies for %d%%",
+		"desc": "After every card you play, %d blade(s) hit all enemies for %d%% of your ATK.",
 		"values": [[1, 15], [1, 22], [2, 20], [2, 26], [3, 28]]},
 	"ghost_sword": {"name": "Ghost Sword", "every": 0, "color": Color(0.75, 0.6, 1),
-		"desc": "STRIKE and FLURRY cards add %d ghost slash(es) of %d%%",
+		"desc": "Your STRIKE and FLURRY cards add %d extra ghost slash(es), each %d%% of your ATK.",
 		"values": [[1, 50], [2, 50], [2, 65], [3, 70], [4, 80]]},
 	"holy": {"name": "Holy Light", "every": 5, "color": Color(1, 0.95, 0.7),
-		"desc": "Every 5 right answers, gain %d shield and heal %d%% of max HP",
+		"desc": "Every 5 right answers, you gain %d shield and heal %d%% of your max HP.",
 		"values": [[15, 5], [22, 7], [30, 9], [40, 11], [55, 14]]},
 	"laser": {"name": "Laser Beam", "every": 6, "color": Color(1, 0.3, 0.4),
-		"desc": "Every 6 right answers, a laser pierces %d time(s) through all enemies for %d%%",
+		"desc": "Every 6 right answers, a laser fires %d time(s) through all enemies for %d%% of your ATK.",
 		"values": [[1, 200], [1, 250], [2, 160], [2, 200], [3, 190]]},
 	"drone": {"name": "Battle Drone", "every": 0, "color": Color(0.5, 0.95, 0.75),
-		"desc": "Every card, even wrong ones, the drone fires %d shot(s) of %d%%",
+		"desc": "After every card, even a wrong answer, the drone fires %d shot(s) of %d%% of your ATK at random enemies.",
 		"values": [[1, 30], [2, 28], [2, 36], [3, 38], [4, 42]]},
 	"black_hole": {"name": "Black Hole", "every": 7, "color": Color(0.6, 0.35, 0.9),
-		"desc": "Every 7 right answers, all enemies lose %d%% of their HP (+%d%% ATK)",
+		"desc": "Every 7 right answers, every enemy loses %d%% of its current HP, plus %d%% of your ATK. Great against bosses.",
 		"values": [[10, 50], [13, 60], [16, 70], [20, 85], [25, 100]]},
 }
 
 ## Evolved weapons. Offered on level up when you own both parts at Lv 3+.
 const FUSIONS := {
 	"storm_god": {"name": "Storm God", "parts": ["sky_lightning", "chain_bolt"], "every": 2, "color": Color(0.8, 0.95, 1),
-		"desc": "Every 2 right answers, 5 sky bolts that each jump to another enemy (130%)"},
+		"desc": "Every 2 right answers, 5 sky bolts fall. Each hits for 130% of your ATK and jumps to a second enemy."},
 	"plague_comet": {"name": "Plague Comet", "parts": ["meteor", "poison"], "every": 4, "color": Color(0.7, 1, 0.3),
-		"desc": "Every 4 right answers, a toxic comet: 450% to the front, poisons all (60% for 6)"},
+		"desc": "Every 4 right answers, a toxic comet hits the front enemy for 450% of your ATK and poisons all enemies for 6 turns."},
 	"frost_laser": {"name": "Absolute Zero", "parts": ["frost", "laser"], "every": 4, "color": Color(0.5, 0.95, 1),
-		"desc": "Every 4 right answers, an ice beam hits all for 300% and freezes them 2 turns"},
+		"desc": "Every 4 right answers, an ice beam hits all enemies for 300% of your ATK and delays their attacks by 2 turns."},
 	"blade_storm": {"name": "Blade Storm", "parts": ["boomerang", "blades"], "every": 0, "color": Color(0.95, 0.85, 0.6),
-		"desc": "Every card, a storm of blades hits all enemies 3 times for 40%"},
+		"desc": "After every card you play, blades hit all enemies 3 times for 40% of your ATK."},
 	"mech_swarm": {"name": "Mech Swarm", "parts": ["drone", "ghost_sword"], "every": 0, "color": Color(0.6, 1, 0.9),
-		"desc": "Every card, 6 drones fire for 45% and every STRIKE is copied 3 times"},
+		"desc": "After every card, 6 drones fire for 45% of your ATK each, and every STRIKE card is copied 3 times."},
 	"eclipse": {"name": "Eclipse", "parts": ["holy", "black_hole"], "every": 5, "color": Color(1, 0.8, 0.4),
-		"desc": "Every 5 right answers, all enemies lose 25% HP and you heal what they lost"},
+		"desc": "Every 5 right answers, every enemy loses 25% of its HP and you heal for the total."},
 }
 
 ## Wild run-changing relics. Pick one after every boss.
 const RELICS := {
-	"twin_souls": {"name": "Twin Souls", "desc": "Every card plays twice. Enemies have +50% HP.", "color": Color(0.85, 0.85, 1)},
-	"glass_dice": {"name": "Loaded Dice", "desc": "+25% crit chance and crits deal x4.", "color": Color(0.95, 0.3, 0.55)},
+	"twin_souls": {"name": "Twin Souls", "desc": "Every card you answer right fires twice. In return, enemies have +50% HP.", "color": Color(0.85, 0.85, 1)},
+	"glass_dice": {"name": "Loaded Dice", "desc": "+25% chance for a critical hit, and critical hits deal 4 times the damage instead of double.", "color": Color(0.95, 0.3, 0.55)},
 	"berserker": {"name": "Berserker Blood", "desc": "The lower your HP, the more damage (up to +150%).", "color": Color(0.8, 0.1, 0.15)},
 	"chain_reaction": {"name": "Chain Reaction", "desc": "Enemies explode when they die, hitting the others for 50% of their max HP.", "color": Color(1, 0.55, 0.1)},
-	"overclock": {"name": "Overclock", "desc": "Every weapon fires 1 right answer sooner.", "color": Color(0.3, 0.85, 0.85)},
+	"overclock": {"name": "Overclock", "desc": "Every weapon needs 1 fewer right answer to fire.", "color": Color(0.3, 0.85, 0.85)},
 	"phoenix": {"name": "Phoenix Feather", "desc": "Once this run, come back from defeat at full HP.", "color": Color(1, 0.6, 0.2)},
-	"endless": {"name": "Endless Streak", "desc": "No streak cap, and a wrong answer only halves your streak.", "color": Color(1, 0.75, 0.3)},
+	"endless": {"name": "Endless Streak", "desc": "Your streak bonus keeps growing past 15, and a wrong answer only halves your streak instead of ending it.", "color": Color(1, 0.75, 0.3)},
 	"time_warp": {"name": "Time Warp", "desc": "Enemies wait 1 more card before every attack.", "color": Color(0.6, 0.5, 1)},
 	"golden": {"name": "Golden Deck", "desc": "Every card in your deck levels up right now (+50% each).", "color": Color(0.95, 0.8, 0.3)},
 	"lucky": {"name": "Four-Leaf Clover", "desc": "Level ups offer 4 choices instead of 3.", "color": Color(0.3, 0.85, 0.4)},
@@ -186,3 +186,21 @@ static func weapon_text(id: String, level: int) -> String:
 
 static func weapon_info(id: String) -> Dictionary:
 	return FUSIONS[id] if FUSIONS.has(id) else WEAPONS[id]
+
+
+## Permanent perks. Beating a boss lets you pick one, and it stays for
+## every future run (saved with your word progress). Each can be taken
+## up to MAX_PERK_LEVEL times. value: how much one level gives.
+const MAX_PERK_LEVEL := 10
+const PERKS := {
+	"tough": {"name": "Tough", "desc": "+%d max HP at the start of every run.", "value": 10, "color": Color(0.22, 0.72, 0.4)},
+	"might": {"name": "Might", "desc": "+%d ATK at the start of every run.", "value": 1, "color": Color(0.86, 0.26, 0.2)},
+	"scholar": {"name": "Scholar", "desc": "+%d%% XP from enemies in every run.", "value": 8, "color": Color(0.62, 0.32, 0.88)},
+	"armor": {"name": "Armor", "desc": "Start every wave with %d shield in every run.", "value": 4, "color": Color(0.5, 0.58, 0.68)},
+	"recovery": {"name": "Recovery", "desc": "Heal %d%% more of your max HP after every wave.", "value": 3, "color": Color(0.3, 0.85, 0.6)},
+	"keen": {"name": "Keen Eye", "desc": "+%d%% chance for a critical hit (double damage) in every run.", "value": 3, "color": Color(0.95, 0.3, 0.55)},
+}
+
+
+static func perk_text(id: String, level: int) -> String:
+	return PERKS[id].desc % (PERKS[id].value * level)

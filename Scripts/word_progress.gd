@@ -65,5 +65,14 @@ func take_fresh(pool: Array[Dictionary], count: int) -> Array[Dictionary]:
 	return picked
 
 
+func perk_level(id: String) -> int:
+	return _file.get_value("perks", id, 0)
+
+
+func add_perk(id: String) -> void:
+	_file.set_value("perks", id, perk_level(id) + 1)
+	save()
+
+
 func save() -> void:
 	_file.save(PATH)

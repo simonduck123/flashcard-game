@@ -22,6 +22,7 @@ const CHAIN_STEP := 0.25
 const QUICK_TIME := 2.5
 const ATK_PER_LEVEL := 2
 const WAVE_HEAL := 0.1
+const WEAPON_NOTE := "Weapons fire by themselves. ATK is the number at the top right."
 const ARTICLES := ["der ", "die ", "das "]
 
 var all_cards: Array[Dictionary] = []
@@ -131,6 +132,13 @@ func _start_run() -> void:
 	var subtitle := "Pick a blessing for this run"
 	if progress.best_wave() > 0:
 		subtitle += "\nBest so far: wave %d" % progress.best_wave()
+	var perk_names: Array[String] = []
+	for id in GameData.PERKS:
+		if progress.perk_level(id) > 0:
+			perk_names.append("%s %d" % [GameData.PERKS[id].name, progress.perk_level(id)])
+			_apply_perk(id, progress.perk_level(id))
+	if not perk_names.is_empty():
+		subtitle += "\nPermanent perks: " + ", ".join(PackedStringArray(perk_names))
 	blessing_id = ids[await choice.ask("Run %d" % progress.run_count(), subtitle, options)]
 
 	var start_size := START_DECK
@@ -138,8 +146,8 @@ func _start_run() -> void:
 		"classic":
 			pending_levels += 1
 		"glass":
-			track.player.max_hp = 60
-			track.player.hp = 60
+			track.player.max_hp -= 40
+			track.player.hp = track.player.max_hp
 		"fire":
 			abilities["kindling"] = 1
 		"speed":
@@ -170,7 +178,7 @@ func _pick_starting_weapon() -> void:
 	ids = ids.slice(0, 3)
 	var options := ids.map(func(id: String) -> Dictionary:
 		return {"title": GameData.WEAPONS[id].name, "body": GameData.weapon_text(id, 1),
-			"color": GameData.WEAPONS[id].color, "tag": "WEAPON"})
+			"color": GameData.WEAPONS[id].color, "tag": "WEAPON", "note": WEAPON_NOTE})
 	var id: String = ids[await choice.ask("Pick a weapon", "It fires on its own while you answer", options)]
 	weapons.add_or_upgrade(id)
 	_update_hud()
@@ -185,8 +193,9 @@ func _make_card(source: Dictionary) -> Dictionary:
 
 func _start_wave() -> void:
 	track.spawn_wave(wave, 1 if blessing_id == "speed" else 0)
-	if abilities.has("iron"):
-		track.player.add_shield(int(GameData.ability_value("iron", abilities.iron)))
+	var start_shield := int(GameData.ability_value("iron", abilities.get("iron", 0)) + perk_value("armor"))
+	if start_shield > 0:
+		track.player.add_shield(start_shield)
 	if wave % GameData.BOSS_EVERY == 0:
 		_announce("BOSS WAVE", Color(1, 0.4, 0.3))
 	else:
@@ -360,7 +369,7 @@ func _hit(target, damage: float, big := false) -> void:
 	var enemy: Fighter = target
 	track._lunge_player()
 	var color := Color(1, 0.85, 0.2)
-	var crit_chance := GameData.ability_value("crit", abilities.get("crit", 0))
+	var crit_chance := GameData.ability_value("crit", abilities.get("crit", 0)) + perk_value("keen")
 	if relics.has("glass_dice"):
 		crit_chance += 25.0
 	if randf() * 100.0 < crit_chance:
@@ -481,7 +490,7 @@ func _gap_sentence(card: Dictionary) -> String:
 
 func _on_enemy_killed(enemy: Fighter) -> void:
 	var gain := (6.0 + 2.0 * wave) * (3.0 if enemy.is_boss else 1.0)
-	var bonus := 1.0 + GameData.ability_value("brain", abilities.get("brain", 0)) / 100.0
+	var bonus := 1.0 + (GameData.ability_value("brain", abilities.get("brain", 0)) + perk_value("scholar")) / 100.0
 	if blessing_id == "reverse":
 		bonus += 0.4
 	xp += roundi(gain * bonus)
@@ -609,8 +618,8 @@ func _offer_option(offer: Dictionary) -> Dictionary:
 			var fusion: Dictionary = GameData.FUSIONS[fusion_of(offer.id)]
 			var partner: String = fusion.parts[1] if fusion.parts[0] == offer.id else fusion.parts[0]
 			var body := GameData.weapon_text(offer.id, next)
-			body += "\nFuses with %s into %s (both Lv 3)" % [GameData.WEAPONS[partner].name, fusion.name]
-			return {"title": w.name, "color": w.color, "body": body,
+			var note := "Fuses with %s into %s once both are Lv 3." % [GameData.WEAPONS[partner].name, fusion.name]
+			return {"title": w.name, "color": w.color, "body": body, "note": note,
 				"tag": "NEW WEAPON" if next == 1 else "WEAPON Lv %d > %d" % [next - 1, next]}
 		_:
 			var a: Dictionary = GameData.ABILITIES[offer.id]
@@ -647,36 +656,87 @@ func _relic_pick() -> void:
 ## A wave is beaten: heal a little, pick a new card, and the next wave comes.
 func _wave_clear() -> void:
 	await get_tree().create_timer(0.5).timeout
-	track.player.heal(roundi(track.player.max_hp * WAVE_HEAL))
+	track.player.heal(roundi(track.player.max_hp * (WAVE_HEAL + perk_value("recovery") / 100.0)))
 	if wave % GameData.BOSS_EVERY == 0:
 		await _relic_pick()
-	var offers: Array[Dictionary] = []
-	for source in progress.take_fresh(pool, 2):
-		var card := _make_card(source)
-		# Now and then a new card shows up stronger.
-		if randf() < 0.2 + wave * 0.02:
-			card.power += 1
-		offers.append(card)
-	var options: Array = offers.map(func(c: Dictionary) -> Dictionary:
-		var type: Dictionary = GameData.CARD_TYPES[c.type]
-		return {"title": c.word, "big": true, "tag": "NEW  %s  %s" % [type.name, SwipeCard.power_text(c)],
-			"body": "means \"%s\"\n%s" % [c.translation, type.info], "color": type.color})
-	var upgrade: Dictionary = deck.pick_random()
-	options.append({"title": "Upgrade %s" % upgrade.word, "tag": "Lv %d > %d" % [upgrade.power, upgrade.power + 1],
-		"body": "Your %s card gets 50%% stronger" % GameData.CARD_TYPES[upgrade.type].name,
-		"color": Color(0.95, 0.8, 0.3)})
-	var picked: int = await choice.ask("Wave %d cleared!" % wave, "Choose a card for your deck", options)
-	if picked < offers.size():
-		deck.append(offers[picked])
-		draw_pile.insert(0, offers[picked])
-	else:
-		upgrade.power += 1
-	# Words you passed on go back in the pool for later.
-	for i in offers.size():
-		if i != picked:
-			pool.append(all_cards.filter(func(c: Dictionary) -> bool: return c.word == offers[i].word)[0])
+	if wave % GameData.BOSS_EVERY == 0:
+		await _perk_pick()
+	await _new_word_pick()
 	wave += 1
 	_start_wave()
+
+
+## Every cleared wave teaches one new word. You choose what kind of card
+## it becomes. Once every word is in the deck, you level up a card instead.
+func _new_word_pick() -> void:
+	var fresh := progress.take_fresh(pool, 1)
+	if fresh.is_empty():
+		var picks: Array = deck.duplicate()
+		picks.shuffle()
+		picks = picks.slice(0, 3)
+		var upgrade_options := picks.map(func(c: Dictionary) -> Dictionary:
+			var type: Dictionary = GameData.CARD_TYPES[c.type]
+			return {"title": c.word, "big": true, "tag": "%s  Lv %d > %d" % [type.name, c.power, c.power + 1],
+				"body": "means \"%s\"" % c.translation, "note": "This card gets 50% stronger.", "color": type.color})
+		var upgraded: Dictionary = picks[await choice.ask("Wave %d cleared!" % wave, "You know every word in the deck. Pick a card to level up.", upgrade_options)]
+		upgraded.power += 1
+		return
+	var card: Dictionary = fresh[0].duplicate()
+	# The word after a boss comes one level stronger.
+	if wave % GameData.BOSS_EVERY == 0:
+		card.power += 1
+	var types: Array = GameData.CARD_TYPES.keys()
+	types.shuffle()
+	types = types.slice(0, 3)
+	if blessing_id == "fire" and not types.has("fire"):
+		types[0] = "fire"
+	var options := types.map(func(id: String) -> Dictionary:
+		var type: Dictionary = GameData.CARD_TYPES[id]
+		return {"title": type.name, "tag": "POWER", "body": type.help, "color": type.color})
+	var subtitle := "New word:  %s  =  %s\nChoose the power this card will have." % [card.word, card.translation]
+	if card.power > 1:
+		subtitle += " It starts at Lv %d." % card.power
+	card["type"] = types[await choice.ask(card.word, subtitle, options)]
+	deck.append(card)
+	# The new word shows up right away so you practise it.
+	draw_pile.append(card)
+
+
+## After a boss: a permanent perk that stays for every future run.
+func _perk_pick() -> void:
+	var ids: Array = GameData.PERKS.keys().filter(func(id: String) -> bool: return progress.perk_level(id) < GameData.MAX_PERK_LEVEL)
+	if ids.is_empty():
+		return
+	ids.shuffle()
+	ids = ids.slice(0, 3)
+	var options := ids.map(func(id: String) -> Dictionary:
+		var perk: Dictionary = GameData.PERKS[id]
+		var have := progress.perk_level(id)
+		return {"title": perk.name, "body": GameData.perk_text(id, 1), "color": perk.color, "big": true,
+			"tag": "PERMANENT" if have == 0 else "PERMANENT  %d > %d" % [have, have + 1],
+			"note": "You keep this in every future run." if have == 0 else "Total after this: " + GameData.perk_text(id, have + 1)})
+	var id: String = ids[await choice.ask("Boss reward", "Pick a permanent perk. It stays forever, in every future run.", options)]
+	progress.add_perk(id)
+	_apply_perk(id, 1)
+	_announce("%s +1" % GameData.PERKS[id].name, GameData.PERKS[id].color)
+	_update_hud()
+
+
+## Applies `levels` of a perk to the current run. XP, shield, healing and
+## crit perks are read where they are used.
+func _apply_perk(id: String, levels: int) -> void:
+	var amount: int = GameData.PERKS[id].value * levels
+	match id:
+		"tough":
+			track.player.max_hp += amount
+			track.player.hp += amount
+			track.player.queue_redraw()
+		"might":
+			atk += amount
+
+
+func perk_value(id: String) -> float:
+	return float(GameData.PERKS[id].value * progress.perk_level(id))
 
 
 func _game_over() -> void:
