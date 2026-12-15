@@ -21,7 +21,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.05, 0.06, 0.09, 0.88)
+	dim.color = Color(UIKit.BG.darkened(0.35), 0.9)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
@@ -33,7 +33,9 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 18)
 	center.add_child(box)
 
-	_title = SwipeCard.label("", 44, Color.WHITE)
+	_title = SwipeCard.label("", 48, Color.WHITE)
+	_title.add_theme_color_override("font_outline_color", UIKit.BG.darkened(0.5))
+	_title.add_theme_constant_override("outline_size", 10)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_title)
 	_subtitle = SwipeCard.label("", 22, Color(1, 1, 1, 0.65))
@@ -73,8 +75,11 @@ func _make_option(option: Dictionary, index: int) -> Control:
 	var tile := PanelContainer.new()
 	tile.mouse_filter = Control.MOUSE_FILTER_STOP
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.15, 0.16, 0.2)
+	style.bg_color = UIKit.PANEL.lerp(color, 0.08)
 	style.border_color = color
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	style.shadow_size = 10
+	style.shadow_offset = Vector2(0, 5)
 	style.set_border_width_all(3)
 	style.border_width_left = 14
 	style.set_corner_radius_all(18)
