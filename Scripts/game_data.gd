@@ -221,6 +221,8 @@ const DECKS := {
 		"desc": "Say what you think: obwohl, trotzdem, deshalb and feelings.", "color": Color(0.55, 0.3, 0.8)},
 	"german_b1_everyday": {"name": "German B1: Everyday Life", "language": "German", "path": "res://decks/german_b1_everyday.csv",
 		"desc": "Health, renting a flat, neighbours and the environment.", "color": Color(0.2, 0.65, 0.6)},
+	"dutch_b2": {"name": "Dutch B2", "language": "Dutch", "path": "res://decks/dutch_b2.csv",
+		"desc": "Debate and discuss: society, policy, ondanks and bovendien.", "color": Color(0.95, 0.5, 0.1)},
 	"vietnamese_basics": {"name": "Vietnamese Basics", "language": "Vietnamese", "path": "res://decks/vietnamese_basics.csv",
 		"desc": "Xin chào! Greetings, family, numbers and first verbs.", "color": Color(0.85, 0.15, 0.2)},
 	"vietnamese_food": {"name": "Vietnamese Food", "language": "Vietnamese", "path": "res://decks/vietnamese_food.csv",
