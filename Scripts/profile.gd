@@ -36,7 +36,7 @@ func load_profile() -> void:
 	skin = file.get_value("player", "skin", 0)
 	coins = file.get_value("player", "coins", 0)
 	deck_id = file.get_value("player", "deck", GameData.DEFAULT_DECK)
-	if not GameData.DECKS.has(deck_id):
+	if not DeckLibrary.has(deck_id):
 		deck_id = GameData.DEFAULT_DECK
 	owned = file.get_value("gear", "owned", Equipment.STARTER_ITEMS.duplicate())
 	equipped = file.get_value("gear", "equipped", {"weapon": "wooden_sword", "armor": "cloth_tunic"})
@@ -76,7 +76,14 @@ func skin_color() -> Color:
 
 
 func deck() -> Dictionary:
-	return GameData.DECKS[deck_id]
+	if not DeckLibrary.has(deck_id):
+		deck_id = GameData.DEFAULT_DECK
+	return DeckLibrary.info(deck_id)
+
+
+func choose_deck(id: String) -> void:
+	deck_id = id
+	save()
 
 
 func gear_stats() -> Dictionary:
