@@ -1,38 +1,23 @@
 class_name Track
 extends Node2D
-## The left-to-right track across the middle of the screen. The player stands
-## on the left and walks forward to the next enemy after each one is beaten.
+## The battle strip at the top of the screen. The player stands on the left
+## and walks forward to the next enemy after each one is beaten.
 
-## Looks of the enemies when a round has several: [name, color].
-const SMALL_ENEMIES := [
-	["Slime", Color(0.35, 0.75, 0.4)],
-	["Bat", Color(0.5, 0.35, 0.7)],
-	["Goblin", Color(0.7, 0.5, 0.25)],
-]
-## Look of the enemy when it stands alone.
-const BIG_ENEMY := ["Ogre", Color(0.75, 0.3, 0.3)]
+signal enemy_killed(enemy: Fighter)
+signal player_hit(enemy: Fighter, amount: int)
+
 const MAX_ENEMIES := 3
-## Total HP and total attack of all enemies in round 1. Placeholder values.
-const ROUND_HP := 60.0
-const ROUND_ATTACK := 6.0
-## Each round adds this share of the round 1 totals.
-const ROUND_GROWTH := 0.25
-## A group gets a bit more than an even share, since Split hits all of them.
-const GROUP_BONUS := 1.15
 const PLAYER_HP := 100
 ## Where things stand, as a fraction of the screen width.
-const ENEMY_SLOTS := [0.45, 0.65, 0.85]
-const PLAYER_GAP := 0.33
-## Height of the track line, as a fraction of the screen height.
-const GROUND := 0.45
-## Characters are drawn larger so they read well on a phone.
-const FIGHTER_SCALE := Vector2(1.5, 1.5)
-const BIG_SCALE := Vector2(2.1, 2.1)
+const ENEMY_SLOTS := [0.5, 0.68, 0.86]
+const PLAYER_GAP := 0.3
+## Height of the ground line, as a fraction of the screen height.
+const GROUND := 0.34
+const FIGHTER_SCALE := Vector2(1.55, 1.55)
+const BIG_SCALE := Vector2(2.2, 2.2)
 
 var player: Fighter
 var enemies: Array[Fighter] = []
-## Text drawn at the top of the screen, set by the main script.
-var title := ""
 var _lunge: Tween
 
 
@@ -44,30 +29,55 @@ func _ready() -> void:
 	_layout()
 
 
-## HP and attack of each enemy for a round with `count` enemies.
-## Later rounds are harder; several enemies share the round's totals.
-static func enemy_stats(round_number: int, count: int) -> Dictionary:
-	var growth := 1.0 + ROUND_GROWTH * (round_number - 1)
-	var share := 1.0 / count if count == 1 else GROUP_BONUS / count
-	return {
-		"hp": maxi(1, roundi(ROUND_HP * growth * share)),
-		"attack": maxi(1, roundi(ROUND_ATTACK * growth * share)),
-	}
+func ground_y() -> float:
+	return get_viewport_rect().size.y * GROUND
 
 
-## Puts a new group of 1 to 3 enemies on the track.
-func spawn_round(round_number: int, count: int = randi_range(1, MAX_ENEMIES)) -> void:
-	var stats := enemy_stats(round_number, count)
-	for i in count:
-		var look: Array = BIG_ENEMY if count == 1 else SMALL_ENEMIES[i]
-		var enemy := Fighter.new().setup(look[0], stats.hp, look[1])
-		enemy.attack = stats.attack
-		enemy.set_meta("slot", ENEMY_SLOTS[i])
-		enemy.scale = BIG_SCALE if count == 1 else FIGHTER_SCALE
-		enemy.died.connect(_on_enemy_died.bind(enemy))
-		add_child(enemy)
-		enemies.append(enemy)
+## Base HP and attack of a single enemy in `wave`.
+static func wave_stats(wave: int) -> Dictionary:
+	var w := float(wave - 1)
+	return {"hp": 34.0 + 13.0 * w + 1.6 * w * w, "atk": 5.0 + 1.3 * w}
+
+
+## Puts a new group of enemies on the track. Every few waves it's a boss.
+## `speed_bonus` makes enemies attack sooner.
+func spawn_wave(wave: int, speed_bonus := 0) -> void:
+	var base := wave_stats(wave)
+	if wave % GameData.BOSS_EVERY == 0:
+		var look: Dictionary = GameData.BOSSES[(wave / GameData.BOSS_EVERY - 1) % GameData.BOSSES.size()]
+		var boss := _add_enemy(look.name, look.color, roundi(base.hp * 3.2), roundi(base.atk * 1.8), 3 - speed_bonus, 0)
+		boss.is_boss = true
+		boss.scale = BIG_SCALE
+	else:
+		var count := 1 if wave <= 1 else randi_range(1, mini(MAX_ENEMIES, 1 + wave / 2))
+		# Several enemies split the wave between them, with a bit extra.
+		var share := 1.0 if count == 1 else 1.25 / count
+		var kinds := GameData.ENEMIES.keys()
+		for i in count:
+			var kind: Dictionary = GameData.ENEMIES[kinds.pick_random()]
+			var hp := roundi(base.hp * kind.hp * share)
+			var atk := roundi(base.atk * kind.atk * (1.0 if count == 1 else 0.7))
+			_add_enemy(kind.name, kind.color, hp, atk, kind.cd - speed_bonus, i)
 	_layout()
+
+
+func _add_enemy(p_name: String, color: Color, hp: int, atk: int, cd: int, slot: int) -> Fighter:
+	var enemy := Fighter.new().setup(p_name, maxi(1, hp), color)
+	enemy.attack = maxi(1, atk)
+	enemy.cooldown = maxi(1, cd)
+	# Stagger the first attacks so a group doesn't all hit at once.
+	enemy.countdown = enemy.cooldown + slot
+	enemy.set_meta("slot", ENEMY_SLOTS[slot])
+	enemy.scale = FIGHTER_SCALE
+	enemy.defeated.connect(func() -> void: enemy_killed.emit(enemy))
+	enemy.died.connect(_on_enemy_died.bind(enemy))
+	add_child(enemy)
+	enemies.append(enemy)
+	return enemy
+
+
+func living() -> Array[Fighter]:
+	return enemies.filter(func(e: Fighter) -> bool: return e.is_alive())
 
 
 func front_enemy() -> Fighter:
@@ -77,41 +87,55 @@ func front_enemy() -> Fighter:
 	return null
 
 
-## Hits the closest living enemy. Returns false if there is nobody to hit.
-func attack(damage: int) -> bool:
+## Hits the closest living enemy. Returns the hp it lost.
+func hit_front(damage: int, color := Color(1, 0.85, 0.2), big := false) -> int:
 	var target := front_enemy()
 	if target == null:
-		return false
+		return 0
 	_lunge_player()
-	target.take_damage(damage)
-	return true
+	return target.take_damage(damage, color, big)
 
 
-## Hits every living enemy for the same damage. Returns how many were hit.
-func attack_all(damage: int) -> int:
-	var targets := enemies.filter(func(e: Fighter) -> bool: return e.is_alive())
-	if not targets.is_empty():
-		_lunge_player()
-	for target: Fighter in targets:
-		target.take_damage(damage)
-	return targets.size()
-
-
-## Every living enemy hits the player, one after another.
-func enemy_turn() -> void:
+## Enemies count down by `ticks`. Burning enemies take damage, and any
+## that reach 0 attack the player. Returns the total damage the player took.
+func enemy_phase(ticks: int) -> int:
+	var taken := 0
 	for enemy: Fighter in enemies.duplicate():
 		if not is_instance_valid(enemy) or not enemy.is_alive() or not player.is_alive():
 			continue
-		var start := enemy.position.x
-		var lunge := enemy.create_tween()
-		lunge.tween_property(enemy, "position:x", start - 30, 0.08)
-		lunge.tween_property(enemy, "position:x", start, 0.12)
-		player.take_damage(enemy.attack)
-		await get_tree().create_timer(0.4).timeout
+		if enemy.burn_turns > 0:
+			enemy.burn_turns -= 1
+			enemy.take_damage(enemy.burn_damage, Color(1, 0.55, 0.1))
+			if not enemy.is_alive():
+				continue
+		enemy.countdown -= ticks
+		enemy.queue_redraw()
+		if enemy.countdown <= 0:
+			enemy.countdown = enemy.cooldown
+			var start := enemy.position.x
+			var lunge := enemy.create_tween()
+			lunge.tween_property(enemy, "position:x", start - 40, 0.08)
+			lunge.tween_property(enemy, "position:x", start, 0.14)
+			var before := player.hp
+			player.take_damage(enemy.attack, Color(1, 0.35, 0.3))
+			taken += before - player.hp
+			player_hit.emit(enemy, enemy.attack)
+			enemy.queue_redraw()
+			await get_tree().create_timer(0.35).timeout
+	return taken
 
 
-func enemies_left() -> int:
-	return enemies.filter(func(e: Fighter) -> bool: return e.is_alive()).size()
+func lightning(damage: int) -> void:
+	for enemy in living():
+		enemy.take_damage(damage, Color(1, 1, 0.5), true)
+	var flash := ColorRect.new()
+	flash.color = Color(1, 1, 0.7, 0.35)
+	flash.size = get_viewport_rect().size
+	flash.size.y = ground_y() + 80
+	add_child(flash)
+	var t := flash.create_tween()
+	t.tween_property(flash, "modulate:a", 0.0, 0.3)
+	t.tween_callback(flash.queue_free)
 
 
 func _lunge_player() -> void:
@@ -119,8 +143,8 @@ func _lunge_player() -> void:
 		return
 	var start := player.position
 	_lunge = player.create_tween()
-	_lunge.tween_property(player, "position:x", start.x + 24, 0.05)
-	_lunge.tween_property(player, "position:x", start.x, 0.06)
+	_lunge.tween_property(player, "position:x", start.x + 26, 0.05)
+	_lunge.tween_property(player, "position:x", start.x, 0.07)
 
 
 func _on_enemy_died(enemy: Fighter) -> void:
@@ -133,7 +157,7 @@ func _on_enemy_died(enemy: Fighter) -> void:
 func _layout() -> void:
 	var size := get_viewport_rect().size
 	for enemy in enemies:
-		enemy.position = Vector2(size.x * enemy.get_meta("slot"), size.y * GROUND)
+		enemy.position = Vector2(size.x * enemy.get_meta("slot"), ground_y())
 	_walk_player(false)
 	queue_redraw()
 
@@ -143,22 +167,21 @@ func _walk_player(animate: bool) -> void:
 	var size := get_viewport_rect().size
 	var target := front_enemy()
 	var slot: float = target.get_meta("slot") if target else ENEMY_SLOTS[0]
-	var to := Vector2(size.x * (slot - PLAYER_GAP), size.y * GROUND)
+	var to := Vector2(size.x * (slot - PLAYER_GAP), ground_y())
 	if animate:
-		player.create_tween().tween_property(player, "position", to, 0.5)
+		player.create_tween().tween_property(player, "position", to, 0.45)
 	else:
 		player.position = to
 
 
 func _draw() -> void:
 	var size := get_viewport_rect().size
-	var y := size.y * GROUND
-	var left := size.x * 0.04
-	var right := size.x * 0.96
-	draw_line(Vector2(left, y), Vector2(right, y), Color(1, 1, 1, 0.7), 3.0)
-	# Tick marks so the track reads as a path going right.
-	var x := left
-	while x <= right:
-		draw_line(Vector2(x, y), Vector2(x, y + 8), Color(1, 1, 1, 0.35), 2.0)
-		x += 40.0
-	draw_string(ThemeDB.fallback_font, Vector2(0, 60), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 34)
+	var y := ground_y()
+	# Sky and ground behind the fight.
+	draw_rect(Rect2(0, 0, size.x, y), Color(0.2, 0.24, 0.33))
+	draw_rect(Rect2(0, y, size.x, 90), Color(0.19, 0.27, 0.2))
+	draw_line(Vector2(0, y), Vector2(size.x, y), Color(1, 1, 1, 0.35), 3.0)
+	var x := 10.0
+	while x <= size.x:
+		draw_line(Vector2(x, y + 10), Vector2(x + 14, y + 10), Color(1, 1, 1, 0.1), 2.0)
+		x += 48.0

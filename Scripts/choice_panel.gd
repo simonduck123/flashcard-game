@@ -1,0 +1,112 @@
+class_name ChoicePanel
+extends Control
+## A full screen "pick one" overlay. Used for the run blessing, level up
+## abilities, the new card after each wave and the end of a run.
+## Each option is a big tappable tile, stacked for a portrait screen.
+
+signal chosen(index: int)
+
+## Set by the main script when the game plays itself for screenshots.
+static var autoplay := false
+
+var _title: Label
+var _subtitle: Label
+var _list: VBoxContainer
+var _open := false
+
+
+func _ready() -> void:
+	visible = false
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.06, 0.09, 0.88)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(640, 0)
+	box.add_theme_constant_override("separation", 18)
+	center.add_child(box)
+
+	_title = SwipeCard.label("", 44, Color.WHITE)
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_title)
+	_subtitle = SwipeCard.label("", 22, Color(1, 1, 1, 0.65))
+	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_subtitle.custom_minimum_size.x = 640
+	box.add_child(_subtitle)
+	_list = VBoxContainer.new()
+	_list.add_theme_constant_override("separation", 16)
+	box.add_child(_list)
+
+
+## `options`: [{title, body, tag, color, (big)}]. Emits `chosen` once.
+func ask(title: String, subtitle: String, options: Array) -> int:
+	_title.text = title
+	_subtitle.text = subtitle
+	_subtitle.visible = not subtitle.is_empty()
+	for old in _list.get_children():
+		old.queue_free()
+	for i in options.size():
+		_list.add_child(_make_option(options[i], i))
+	visible = true
+	_open = true
+	modulate.a = 0.0
+	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
+	if autoplay:
+		get_tree().create_timer(1.2).timeout.connect(func() -> void: _pick(randi() % options.size()))
+	return await chosen
+
+
+func _make_option(option: Dictionary, index: int) -> Control:
+	var color: Color = option.get("color", Color(0.5, 0.58, 0.68))
+	var tile := PanelContainer.new()
+	tile.mouse_filter = Control.MOUSE_FILTER_STOP
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.15, 0.16, 0.2)
+	style.border_color = color
+	style.set_border_width_all(3)
+	style.border_width_left = 14
+	style.set_corner_radius_all(18)
+	style.set_content_margin_all(20)
+	style.content_margin_left = 32
+	tile.add_theme_stylebox_override("panel", style)
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 4)
+	tile.add_child(box)
+
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(top)
+	var title := SwipeCard.label(option.get("title", ""), 40 if option.get("big", false) else 30, Color.WHITE)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(title)
+	if option.has("tag"):
+		top.add_child(SwipeCard.label(option.tag, 20, color.lightened(0.3)))
+	var body := SwipeCard.label(option.get("body", ""), 22, Color(1, 1, 1, 0.75))
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size.x = 560
+	box.add_child(body)
+
+	tile.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_pick(index))
+	return tile
+
+
+func _pick(index: int) -> void:
+	if not _open:
+		return
+	_open = false
+	var t := create_tween()
+	t.tween_property(self, "modulate:a", 0.0, 0.15)
+	t.tween_callback(func() -> void:
+		visible = false
+		chosen.emit(index))
