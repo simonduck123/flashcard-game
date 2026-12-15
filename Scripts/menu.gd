@@ -1,12 +1,14 @@
 extends Control
-## The start menu. A bottom tab bar switches between Home (play and pick a
-## deck), Hero (gear and merging), Store (chests for gold), Profile (name,
-## look, stats and run history) and Settings. After a run it opens on the
-## rewards screen. Everything is built in code, like the rest of the game.
+## The start menu. A bottom tab bar switches between Home (play), Decks
+## (your decks, the public library and importing your own), Hero (gear and
+## merging), Store (chests for gold), Profile (name, look, stats and run
+## history) and Settings. After a run it opens on the rewards screen.
+## Everything is built in code, like the rest of the game.
 
 const RUN_SCENE := "res://Scenes/Main.tscn"
-const TABS := ["home", "hero", "store", "profile", "settings"]
-const TAB_NAMES := {"home": "Play", "hero": "Hero", "store": "Store", "profile": "Profile", "settings": "Settings"}
+const TABS := ["home", "decks", "hero", "store", "profile", "settings"]
+const TAB_NAMES := {"home": "Play", "decks": "Decks", "hero": "Hero", "store": "Store", "profile": "Profile", "settings": "Settings"}
+const DECK_VIEWS := {"mine": "My decks", "library": "Library", "import": "Import"}
 
 var _screen := "home"
 var _hero_slot := "weapon"
@@ -15,6 +17,16 @@ var _deck_words := {}
 var _content: Control
 var _nav: HBoxContainer
 var _reset_armed := false
+## The Decks tab: which part is showing, and what the player has typed.
+var _decks_view := "mine"
+var _decks_message := ""
+var _decks_message_ok := true
+var _remove_armed := ""
+var _library_query := ""
+var _import_name := ""
+var _import_language := ""
+var _import_text := ""
+var _file_dialog: FileDialog
 
 
 func _ready() -> void:
@@ -43,7 +55,7 @@ func _ready() -> void:
 	_content = UIKit.vbox(18)
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_content)
-	_nav = UIKit.hbox(10)
+	_nav = UIKit.hbox(6)
 	column.add_child(_nav)
 
 	for arg in args:
@@ -54,11 +66,20 @@ func _ready() -> void:
 		elif arg.begins_with("--gold="):
 			# Testing aid: start with gold to try the store.
 			Profile.gold = arg.trim_prefix("--gold=").to_int()
+		elif arg.begins_with("--view="):
+			_decks_view = arg.trim_prefix("--view=")
+		elif arg.begins_with("--import="):
+			# Testing aid: import a deck file straight away.
+			_import_file(arg.trim_prefix("--import="))
 		elif arg.begins_with("--loot="):
 			# Testing aid: add random gear to try merging.
 			for i in arg.trim_prefix("--loot=").to_int():
 				var drop := Equipment.roll_drop()
 				Profile.add_piece(drop.id, drop.tier)
+	# On a computer you can also drop a deck file on the window.
+	get_window().files_dropped.connect(func(files: PackedStringArray) -> void:
+		if not files.is_empty():
+			_import_file(files[0]))
 	if not Profile.last_run.is_empty():
 		_screen = "rewards"
 	show_screen(_screen)
@@ -95,6 +116,9 @@ func show_screen(screen: String) -> void:
 	_reset_armed = false
 	if screen != "rewards":
 		Profile.last_run = {}
+	if screen != "decks":
+		_decks_message = ""
+		_remove_armed = ""
 	for child in _content.get_children():
 		child.queue_free()
 	match screen:
@@ -128,10 +152,10 @@ func _restore_scroll(value: int) -> void:
 func _build_nav() -> void:
 	for child in _nav.get_children():
 		child.queue_free()
-	_nav.visible = _screen not in ["decks", "rewards"]
+	_nav.visible = _screen != "rewards"
 	for tab in TABS:
 		var active: bool = tab == _screen
-		var b := UIKit.button(TAB_NAMES[tab], UIKit.BLUE if active else UIKit.PANEL, 21, 80)
+		var b := UIKit.button(TAB_NAMES[tab], UIKit.BLUE if active else UIKit.PANEL, 19, 80)
 		UIKit.expand(b)
 		b.pressed.connect(show_screen.bind(tab))
 		_nav.add_child(b)
@@ -240,10 +264,11 @@ func _avatar_texture() -> Texture2D:
 	return ImageTexture.create_from_image(UIKit._circle_image(44, Profile.skin_color()))
 
 
-## One deck: name, description and how far you got with it. On the home
-## screen it has a Change button; in the deck list the whole card is tappable.
+## One of the player's decks: name, description and how far you got with it.
+## On the home screen it has a Change button. In the Decks tab tapping the
+## card picks it, and it can be copied to share or (if you added it) removed.
 func _deck_card(id: String, on_home: bool) -> PanelContainer:
-	var deck: Dictionary = GameData.DECKS[id]
+	var deck := DeckLibrary.info(id)
 	var selected := id == Profile.deck_id
 	var border: Color = deck.color if (selected or on_home) else Color(1, 1, 1, 0.08)
 	var c := UIKit.card(UIKit.PANEL, border, 4 if selected and not on_home else 2)
@@ -252,13 +277,15 @@ func _deck_card(id: String, on_home: bool) -> PanelContainer:
 	c.add_child(box)
 	var top := UIKit.hbox(10)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tag := UIKit.label("DECK" if on_home else deck.language.to_upper(), 18, deck.color.lightened(0.2))
+	var source_names := {"builtin": "INCLUDED", "imported": "IMPORTED", "community": "FROM LIBRARY"}
+	var tag := UIKit.label("DECK" if on_home else "%s  ·  %s" % [deck.language.to_upper(), source_names[deck.source]],
+		18, deck.color.lightened(0.2))
 	UIKit.expand(tag)
 	top.add_child(tag)
 	if selected and not on_home:
 		top.add_child(UIKit.label("SELECTED", 18, UIKit.GREEN.lightened(0.3)))
 	box.add_child(top)
-	box.add_child(UIKit.label(deck.name, 36))
+	box.add_child(UIKit.label(deck.name, 36, Color.WHITE, true))
 	box.add_child(UIKit.label(deck.desc, 20, UIKit.TEXT_DIM, true))
 
 	var words := _words_of(id)
@@ -283,22 +310,50 @@ func _deck_card(id: String, on_home: bool) -> PanelContainer:
 	if on_home:
 		var change := UIKit.button("Change", UIKit.PANEL_LIGHT, 22, 56)
 		change.custom_minimum_size.x = 140
-		change.pressed.connect(show_screen.bind("decks"))
+		change.pressed.connect(_show_decks_view.bind("mine"))
 		stats.add_child(change)
 	box.add_child(stats)
+	if on_home:
+		return c
 
-	if not on_home:
-		c.mouse_filter = Control.MOUSE_FILTER_PASS
-		_on_tap(c, func() -> void:
-			Profile.deck_id = id
-			Profile.save()
-			show_screen("home"))
+	var actions := UIKit.hbox(10)
+	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var by := UIKit.label("by %s" % deck.author if deck.author != "" else "", 18, UIKit.TEXT_DIM)
+	by.clip_text = true
+	UIKit.expand(by)
+	actions.add_child(by)
+	var share := _small_button("Copy CSV")
+	share.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(DeckLibrary.export_text(id))
+		_say("Copied \"%s\" as CSV text. Paste it anywhere to share it." % deck.name))
+	actions.add_child(share)
+	if deck.source != "builtin":
+		var armed := _remove_armed == id
+		var remove := _small_button("Tap again to remove" if armed else "Remove", UIKit.RED.darkened(0.2) if armed else UIKit.PANEL_LIGHT)
+		remove.pressed.connect(func() -> void:
+			if not armed:
+				_remove_armed = id
+				_decks_message = ""
+				show_screen("decks")
+				return
+			DeckLibrary.remove(id)
+			_deck_words.erase(id)
+			if Profile.deck_id == id:
+				Profile.choose_deck(GameData.DEFAULT_DECK)
+			_say("Removed \"%s\". Your word progress is kept." % deck.name))
+		actions.add_child(remove)
+	box.add_child(actions)
+
+	c.mouse_filter = Control.MOUSE_FILTER_PASS
+	_on_tap(c, func() -> void:
+		Profile.choose_deck(id)
+		_say("\"%s\" is now your deck. Press Play to start." % deck.name))
 	return c
 
 
 func _words_of(id: String) -> Array[Dictionary]:
 	if not _deck_words.has(id):
-		_deck_words[id] = GameData.load_deck(GameData.DECKS[id].path)
+		_deck_words[id] = DeckLibrary.cards(id)
 	return _deck_words[id]
 
 
@@ -314,14 +369,285 @@ func _learned_count(id: String) -> int:
 
 # --- Decks ----------------------------------------------------------------
 
+## The Decks tab has three parts: the decks on this device, the public
+## library to download more from, and importing a deck of your own.
 func _build_decks() -> void:
-	_header("Choose a deck", true)
-	var hint := UIKit.label("Tap a deck to play it. Each deck keeps its own best wave and word progress.", 20, UIKit.TEXT_DIM, true)
-	_content.add_child(hint)
+	if not DECK_VIEWS.has(_decks_view):
+		_decks_view = "mine"
+	_header("Decks")
+	var views := UIKit.hbox(8)
+	for view in DECK_VIEWS:
+		var b := UIKit.button(DECK_VIEWS[view], UIKit.BLUE if view == _decks_view else UIKit.PANEL, 22, 64)
+		UIKit.expand(b)
+		b.pressed.connect(_show_decks_view.bind(view))
+		views.add_child(b)
+	_content.add_child(views)
+	if _decks_message != "":
+		var color := UIKit.GREEN if _decks_message_ok else UIKit.RED
+		var note := UIKit.card(Color(color, 0.18), color, 2, 14)
+		note.add_child(UIKit.label(_decks_message, 20, Color.WHITE, true))
+		_content.add_child(note)
+	match _decks_view:
+		"library":
+			_build_decks_library()
+		"import":
+			_build_decks_import()
+		_:
+			_build_decks_mine()
+
+
+## Opens the Decks tab on one of its parts, scrolled to the top.
+func _show_decks_view(view: String) -> void:
+	_decks_view = view
+	_decks_message = ""
+	_remove_armed = ""
+	_screen = ""
+	show_screen("decks")
+
+
+## Shows a message at the top of the Decks tab.
+func _say(message: String, ok := true) -> void:
+	_decks_message = message
+	_decks_message_ok = ok
+	_remove_armed = ""
+	show_screen("decks")
+
+
+func _small_button(text: String, color := UIKit.PANEL_LIGHT) -> Button:
+	var b := UIKit.button(text, color, 20, 52)
+	b.custom_minimum_size.x = 130
+	# Taps on the button should not also count as a tap on the card behind it.
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	return b
+
+
+func _text_field(text: String, placeholder: String) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.text = text
+	edit.placeholder_text = placeholder
+	edit.custom_minimum_size.y = 60
+	edit.add_theme_font_size_override("font_size", 24)
+	edit.add_theme_stylebox_override("normal", UIKit.style(Color(0, 0, 0, 0.3), 14, Color(1, 1, 1, 0.15), 2, 12))
+	edit.add_theme_stylebox_override("focus", UIKit.style(Color(0, 0, 0, 0.3), 14, UIKit.BLUE, 2, 12))
+	edit.text_submitted.connect(func(_text: String) -> void: edit.release_focus())
+	return edit
+
+
+func _build_decks_mine() -> void:
 	var list := UIKit.vbox(16)
-	for id in GameData.DECKS:
+	var decks := DeckLibrary.all()
+	var ids := decks.keys()
+	# Decks you added come first, then the ones that ship with the game.
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		var a_own: bool = decks[a].source != "builtin"
+		var b_own: bool = decks[b].source != "builtin"
+		return a_own and not b_own if a_own != b_own else decks[a].name.naturalnocasecmp_to(decks[b].name) < 0)
+	for id in ids:
 		list.add_child(_deck_card(id, false))
+	var more := UIKit.hbox(10)
+	var browse := UIKit.button("Browse the library", UIKit.PANEL_LIGHT, 22, 68)
+	browse.pressed.connect(_show_decks_view.bind("library"))
+	more.add_child(UIKit.expand(browse))
+	var add := UIKit.button("Import a deck", UIKit.PANEL_LIGHT, 22, 68)
+	add.pressed.connect(_show_decks_view.bind("import"))
+	more.add_child(UIKit.expand(add))
+	list.add_child(more)
 	_content.add_child(UIKit.scroller(list))
+
+
+# The public library. CommunityLibrary fakes the server for now.
+
+func _build_decks_library() -> void:
+	var search := _text_field(_library_query, "Search by name, language or author")
+	_content.add_child(search)
+	var list := UIKit.vbox(16)
+	_content.add_child(UIKit.scroller(list))
+	search.text_changed.connect(func(text: String) -> void:
+		_library_query = text
+		_fill_library(list))
+	_fill_library(list)
+
+
+func _fill_library(list: VBoxContainer) -> void:
+	var query := _library_query
+	for child in list.get_children():
+		child.queue_free()
+	var loading := UIKit.label("Loading decks...", 22, UIKit.TEXT_DIM)
+	loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loading.custom_minimum_size.y = 120
+	list.add_child(loading)
+	var entries := await CommunityLibrary.fetch_catalog(get_tree(), query)
+	# The player may have typed more, or left the screen, while we waited.
+	if not is_instance_valid(list) or query != _library_query:
+		return
+	for child in list.get_children():
+		child.queue_free()
+	if entries.is_empty():
+		var none := UIKit.label("No decks match \"%s\"." % query, 22, UIKit.TEXT_DIM, true)
+		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		list.add_child(none)
+	for entry in entries:
+		list.add_child(_library_card(entry))
+	var soon := UIKit.card(UIKit.PANEL, Color(1, 1, 1, 0.08), 2, 16)
+	soon.add_child(UIKit.label("This is an early look with a few sample decks. Sharing your own decks with everyone is coming later. Until then, use Copy CSV on any deck to send it to a friend.",
+		18, UIKit.TEXT_DIM, true))
+	list.add_child(soon)
+
+
+func _library_card(entry: Dictionary) -> PanelContainer:
+	var local_id := CommunityLibrary.installed_id(entry.id)
+	var installed := CommunityLibrary.is_installed(entry.id)
+	var c := UIKit.card(UIKit.PANEL, Color(1, 1, 1, 0.08), 2)
+	var box := UIKit.vbox(6)
+	c.add_child(box)
+	box.add_child(UIKit.label(entry.language.to_upper(), 18, UIKit.BLUE.lightened(0.3)))
+	box.add_child(UIKit.label(entry.name, 32, Color.WHITE, true))
+	box.add_child(UIKit.label(entry.description, 20, UIKit.TEXT_DIM, true))
+	var row := UIKit.hbox(10)
+	var facts := UIKit.label("%d words   by %s\n%s downloads" % [entry.words, entry.author, _short_number(entry.downloads)],
+		18, Color(1, 1, 1, 0.8))
+	facts.clip_text = true
+	UIKit.expand(facts)
+	row.add_child(facts)
+	var action: Button
+	if installed and Profile.deck_id == local_id:
+		action = UIKit.button("Selected", UIKit.PANEL_LIGHT, 22, 60)
+		action.disabled = true
+	elif installed:
+		action = UIKit.button("Use", UIKit.BLUE, 22, 60)
+		action.pressed.connect(func() -> void:
+			Profile.choose_deck(local_id)
+			_say("\"%s\" is now your deck. Press Play to start." % entry.name))
+	else:
+		action = UIKit.button("Get", UIKit.GREEN, 22, 60)
+		action.pressed.connect(func() -> void:
+			action.disabled = true
+			action.text = "Getting..."
+			var result := await CommunityLibrary.download(get_tree(), entry.id)
+			_deck_words.clear()
+			if _screen != "decks":
+				return
+			if result.error != "":
+				_say(result.error, false)
+			else:
+				_say("Added \"%s\" to your decks." % entry.name))
+	action.custom_minimum_size.x = 150
+	action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(action)
+	box.add_child(row)
+	return c
+
+
+static func _short_number(n: int) -> String:
+	return "%.1fk" % (n / 1000.0) if n >= 1000 else str(n)
+
+
+# Importing your own deck, from a file or from pasted text.
+
+func _build_decks_import() -> void:
+	var body := UIKit.vbox(16)
+	_content.add_child(UIKit.scroller(body))
+
+	var from_file := UIKit.card()
+	var file_box := UIKit.vbox(10)
+	from_file.add_child(file_box)
+	file_box.add_child(UIKit.label("From a file", 28))
+	file_box.add_child(UIKit.label("A deck is a CSV file: one word per line, then a comma, then its translation. You can make one in any spreadsheet app and save it as CSV.",
+		20, UIKit.TEXT_DIM, true))
+	var choose := UIKit.button("Choose a file", UIKit.GREEN, 26, 76)
+	choose.pressed.connect(_open_file_dialog)
+	file_box.add_child(choose)
+	if not OS.has_feature("mobile"):
+		file_box.add_child(UIKit.label("You can also drop the file on this window.", 18, UIKit.TEXT_DIM, true))
+	body.add_child(from_file)
+
+	var pasted := UIKit.card()
+	var paste_box := UIKit.vbox(10)
+	pasted.add_child(paste_box)
+	paste_box.add_child(UIKit.label("Or paste it", 28))
+	var name_edit := _text_field(_import_name, "Deck name")
+	name_edit.max_length = 40
+	name_edit.text_changed.connect(func(text: String) -> void: _import_name = text)
+	paste_box.add_child(name_edit)
+	var language_edit := _text_field(_import_language, "Language, for example French")
+	language_edit.max_length = 24
+	language_edit.text_changed.connect(func(text: String) -> void: _import_language = text)
+	paste_box.add_child(language_edit)
+	var text_edit := TextEdit.new()
+	text_edit.text = _import_text
+	text_edit.placeholder_text = "bonjour,hello\nmerci,thank you\n..."
+	text_edit.custom_minimum_size.y = 240
+	text_edit.add_theme_font_size_override("font_size", 22)
+	text_edit.add_theme_stylebox_override("normal", UIKit.style(Color(0, 0, 0, 0.3), 14, Color(1, 1, 1, 0.15), 2, 12))
+	text_edit.add_theme_stylebox_override("focus", UIKit.style(Color(0, 0, 0, 0.3), 14, UIKit.BLUE, 2, 12))
+	text_edit.text_changed.connect(func() -> void: _import_text = text_edit.text)
+	paste_box.add_child(text_edit)
+	var paste_row := UIKit.hbox(10)
+	var paste := UIKit.button("Paste", UIKit.PANEL_LIGHT, 22, 68)
+	paste.pressed.connect(func() -> void:
+		_import_text = DisplayServer.clipboard_get()
+		text_edit.text = _import_text)
+	paste_row.add_child(UIKit.expand(paste))
+	var add := UIKit.button("Add deck", UIKit.GREEN, 22, 68)
+	add.pressed.connect(func() -> void:
+		_after_import(DeckLibrary.install(_import_text, {"name": _import_name, "language": _import_language})))
+	paste_row.add_child(UIKit.expand(add))
+	paste_box.add_child(paste_row)
+	body.add_child(pasted)
+
+	var format := UIKit.card(UIKit.PANEL)
+	var format_box := UIKit.vbox(10)
+	format.add_child(format_box)
+	format_box.add_child(UIKit.label("How to write a deck", 28))
+	var sample := UIKit.card(Color(0, 0, 0, 0.35), Color.TRANSPARENT, 0, 14)
+	sample.add_child(UIKit.label(DeckLibrary.TEMPLATE.strip_edges(), 17, Color(0.8, 0.9, 1.0), true))
+	format_box.add_child(sample)
+	format_box.add_child(UIKit.label("Only word and translation are needed, and a deck needs at least %d words. An example sentence adds fill-the-gap questions. The lines starting with # are optional and name the deck. Files that use semicolons or tabs work too." % DeckLibrary.MIN_WORDS,
+		19, UIKit.TEXT_DIM, true))
+	var copy := UIKit.button("Copy this template", UIKit.PANEL_LIGHT, 22, 64)
+	copy.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(DeckLibrary.TEMPLATE)
+		copy.text = "Copied")
+	format_box.add_child(copy)
+	body.add_child(format)
+
+
+## The system's own file picker, so it also works on a phone.
+func _open_file_dialog() -> void:
+	if _file_dialog == null:
+		_file_dialog = FileDialog.new()
+		_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_file_dialog.use_native_dialog = true
+		_file_dialog.title = "Choose a deck file"
+		_file_dialog.filters = PackedStringArray(["*.csv,*.tsv,*.txt;Deck files;text/csv,text/tab-separated-values,text/plain"])
+		_file_dialog.file_selected.connect(_import_file)
+		add_child(_file_dialog)
+	_file_dialog.popup_centered(Vector2i(640, 900))
+
+
+func _import_file(path: String) -> void:
+	_after_import(DeckLibrary.install_file(path))
+
+
+## Shows how an import went: the new deck in My decks, or what was wrong.
+func _after_import(result: Dictionary) -> void:
+	_deck_words.clear()
+	_remove_armed = ""
+	_decks_message_ok = result.error == ""
+	if result.error == "":
+		_decks_message = "Added \"%s\" with %d words. Tap it to play it." % [DeckLibrary.info(result.id).name, result.words]
+		if result.skipped > 0:
+			_decks_message += " Skipped %d incomplete or repeated %s." % [result.skipped, "line" if result.skipped == 1 else "lines"]
+		_decks_view = "mine"
+		_import_name = ""
+		_import_language = ""
+		_import_text = ""
+	else:
+		_decks_message = result.error
+		_decks_view = "import"
+	_screen = ""
+	show_screen("decks")
 
 
 # --- Hero -----------------------------------------------------------------
@@ -646,7 +972,7 @@ func _look_card() -> PanelContainer:
 ## Shown after every run: how it went, the gold earned and the gear found.
 func _build_rewards() -> void:
 	var run: Dictionary = Profile.last_run
-	var deck: Dictionary = GameData.DECKS[run.deck]
+	var deck: Dictionary = DeckLibrary.info(run.deck)
 	var body := UIKit.vbox(16)
 	_content.add_child(UIKit.scroller(body))
 
@@ -852,7 +1178,7 @@ func _build_profile() -> void:
 		["Right answers", str(t.right)],
 		["Bosses beaten", str(t.bosses)],
 		["Gold earned", str(t.gold)],
-		["Words learned", str(GameData.DECKS.keys().reduce(func(sum: int, id: String) -> int: return sum + _learned_count(id), 0))],
+		["Words learned", str(DeckLibrary.all().keys().reduce(func(sum: int, id: String) -> int: return sum + _learned_count(id), 0))],
 	]
 	for tile in tiles:
 		var c := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
@@ -865,8 +1191,8 @@ func _build_profile() -> void:
 	body.add_child(grid)
 
 	body.add_child(_section("Decks"))
-	for id in GameData.DECKS:
-		var deck: Dictionary = GameData.DECKS[id]
+	for id in DeckLibrary.all():
+		var deck: Dictionary = DeckLibrary.info(id)
 		var row := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
 		var h := UIKit.hbox(12)
 		row.add_child(h)
@@ -902,7 +1228,7 @@ func _section(title: String) -> Label:
 
 
 func _run_row(run: Dictionary) -> PanelContainer:
-	var deck: Dictionary = GameData.DECKS.get(run.deck, {"name": run.deck, "color": Color.GRAY})
+	var deck: Dictionary = DeckLibrary.all().get(run.deck, {"name": str(run.deck).capitalize(), "color": Color.GRAY})
 	var c := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 14)
 	var h := UIKit.hbox(12)
 	c.add_child(h)
