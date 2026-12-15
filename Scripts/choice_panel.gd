@@ -119,6 +119,7 @@ func _pick(index: int) -> void:
 	if not _open:
 		return
 	_open = false
+	Sfx.play("pick")
 	var t := create_tween()
 	t.tween_property(self, "modulate:a", 0.0, 0.15)
 	t.tween_callback(func() -> void:

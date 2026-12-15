@@ -199,8 +199,10 @@ func _start_wave() -> void:
 	if start_shield > 0:
 		track.player.add_shield(start_shield)
 	if wave % GameData.BOSS_EVERY == 0:
+		Sfx.play("boss")
 		_announce("BOSS WAVE", Color(1, 0.4, 0.3))
 	else:
+		Sfx.play("wave")
 		_announce("Wave %d" % wave, Color.WHITE)
 	_update_hud()
 
@@ -245,6 +247,8 @@ func _answer(side: int) -> void:
 	var correct: bool = side == question.answer_side
 	var fast := Time.get_ticks_msec() / 1000.0 - asked_at <= QUICK_TIME
 	var card := active.data
+	Sfx.play("swipe")
+	Sfx.play("correct" if correct else "wrong")
 	active.fly_out(side, correct)
 	active = null
 	var right_button := _buttons[0 if question.answer_side == -1 else 1]
@@ -277,6 +281,7 @@ func _answer(side: int) -> void:
 		track.player.modulate = Color.WHITE
 		track.player.queue_redraw()
 		track.fx.ring(track.player.center(), Color(1, 0.6, 0.2), 120)
+		Sfx.play("reward")
 		_announce("PHOENIX REBIRTH", Color(1, 0.6, 0.2))
 	if not track.player.is_alive():
 		await _game_over()
@@ -529,11 +534,13 @@ func _on_enemy_killed(enemy: Fighter) -> void:
 		level += 1
 		atk += ATK_PER_LEVEL
 		pending_levels += 1
+		Sfx.play("level_up")
 		_announce("LEVEL UP!", Color(0.6, 0.9, 1))
 	_update_hud()
 
 
 func _explode(at: Vector2, damage: int) -> void:
+	Sfx.play("boom", -4.0)
 	track.fx.ring(at, Color(1, 0.55, 0.1), 110)
 	for other in track.living():
 		other.take_damage(damage, Color(1, 0.55, 0.1))
@@ -688,6 +695,7 @@ func _wave_clear() -> void:
 	track.player.heal(roundi(track.player.max_hp * (WAVE_HEAL + (perk_value("recovery") + gear_value("heal")) / 100.0)))
 	var wave_gold := Equipment.wave_gold(wave)
 	gold += wave_gold
+	Sfx.play("coins")
 	_announce("+%d gold" % wave_gold, UIKit.GOLD)
 	_update_hud()
 	if wave % GameData.BOSS_EVERY == 0:
@@ -781,6 +789,7 @@ func perk_value(id: String) -> float:
 func _game_over() -> void:
 	run_over = true
 	_pause_button.visible = false
+	Sfx.play("game_over")
 	_announce("DEFEATED", Color(1, 0.4, 0.3))
 	await get_tree().create_timer(1.2).timeout
 	_finish_run()

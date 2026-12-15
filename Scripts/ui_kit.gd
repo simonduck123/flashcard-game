@@ -76,6 +76,7 @@ static func button(text: String, color := BLUE, font_size := 28, height := 84.0)
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
 	b.add_theme_font_size_override("font_size", font_size)
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.45))
+	b.pressed.connect(Sfx.play.bind("tap"))
 	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var c := color
 		if state == "pressed":
@@ -177,11 +178,13 @@ static func settings_rows() -> VBoxContainer:
 	slider.add_theme_stylebox_override("slider", track_style)
 	slider.add_theme_stylebox_override("grabber_area", style(BLUE, 6, Color.TRANSPARENT, 0, 6))
 	slider.add_theme_stylebox_override("grabber_area_highlight", style(BLUE, 6, Color.TRANSPARENT, 0, 6))
-	var show_volume := func(v: float) -> void: sound_label.text = "Sound volume   %d%%" % v
+	var show_volume := func(v: float) -> void: sound_label.text = "Sound effects   %d%%" % v
 	show_volume.call(slider.value)
 	slider.value_changed.connect(func(v: float) -> void:
 		show_volume.call(v)
 		Profile.set_setting("volume", v / 100.0))
+	# Let you hear the new level when you let go.
+	slider.drag_ended.connect(func(_changed: bool) -> void: Sfx.play("pick"))
 	sound_box.add_child(slider)
 	box.add_child(sound)
 
