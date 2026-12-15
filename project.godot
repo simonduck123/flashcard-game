@@ -19,6 +19,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 Profile="*res://Scripts/profile.gd"
+Sfx="*res://Scripts/sfx.gd"
 
 [display]
 

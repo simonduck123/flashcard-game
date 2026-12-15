@@ -6,6 +6,7 @@ extends Node2D
 
 ## A jagged lightning line between two points.
 func bolt(from: Vector2, to: Vector2, color: Color, width := 6.0) -> void:
+	Sfx.play("zap")
 	var line := Line2D.new()
 	line.width = width
 	line.default_color = color
@@ -51,6 +52,7 @@ func ring(at: Vector2, color: Color, radius := 60.0, filled := true) -> void:
 
 ## A ball flying from `from` to `to`. Await it to wait for the impact.
 func projectile(from: Vector2, to: Vector2, color: Color, radius := 8.0, time := 0.2, spin := false) -> void:
+	Sfx.play("throw", -4.0)
 	var node := Node2D.new()
 	node.position = to_local(from)
 	node.draw.connect(func() -> void:
@@ -73,12 +75,14 @@ func projectile(from: Vector2, to: Vector2, color: Color, radius := 8.0, time :=
 func meteor(to: Vector2, color: Color) -> void:
 	var from := to + Vector2(-260, -to.y - 60)
 	await projectile(from, to, color, 26.0, 0.35)
+	Sfx.play("boom")
 	ring(to, color, 120)
 	ring(to, Color(1, 0.9, 0.5), 60)
 
 
 ## A wide horizontal beam from the player across the screen.
 func beam(from: Vector2, color: Color, height := 26.0) -> void:
+	Sfx.play("beam")
 	var rect := ColorRect.new()
 	rect.color = color
 	rect.position = to_local(from) - Vector2(0, height / 2)
@@ -109,6 +113,7 @@ func flash(color: Color) -> void:
 
 ## A dark swirl that pulls in, for the black hole.
 func vortex(at: Vector2, color: Color) -> void:
+	Sfx.play("vortex")
 	var node := Node2D.new()
 	node.position = to_local(at)
 	node.draw.connect(func() -> void:

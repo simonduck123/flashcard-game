@@ -248,6 +248,7 @@ func _on_tap(control: Control, action: Callable) -> void:
 			if event.pressed:
 				start[0] = event.global_position
 			elif start[0].distance_to(event.global_position) < 24:
+				Sfx.play("tap")
 				action.call())
 
 
@@ -726,6 +727,7 @@ func _build_hero() -> void:
 	merge_all.disabled = ready == 0
 	merge_all.pressed.connect(func() -> void:
 		var made := Profile.merge_all()
+		Sfx.play("reward")
 		show_screen("hero")
 		_show_merged(made))
 	bag_row.add_child(merge_all)
@@ -916,6 +918,7 @@ func _show_piece(p: Dictionary, title := "") -> void:
 		merge.disabled = not Profile.can_merge(p)
 		merge.pressed.connect(func() -> void:
 			var made := Profile.merge(p)
+			Sfx.play("reward")
 			show_screen("hero")
 			_show_piece(made, "Merged!"))
 		buttons.add_child(UIKit.expand(merge))
@@ -1126,6 +1129,7 @@ func _chest_card(id: String) -> PanelContainer:
 		var loot := Profile.open_chest(id)
 		if loot.is_empty():
 			return
+		Sfx.play("reward")
 		show_screen("store")
 		_show_chest_loot(chest, loot))
 	text.add_child(buy)

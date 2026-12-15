@@ -64,6 +64,14 @@ func take_damage(amount: int, color := Color(1, 0.85, 0.2), big := false) -> int
 	var blocked := mini(shield, amount)
 	shield -= blocked
 	var lost := mini(hp, amount - blocked)
+	if hp - lost == 0:
+		Sfx.play("die" if not is_player else "hurt")
+	elif lost == 0:
+		Sfx.play("block")
+	elif is_player:
+		Sfx.play("hurt")
+	else:
+		Sfx.play("crit" if big else "hit", 0.0 if big else -2.0)
 	hp -= lost
 	if blocked > 0 and lost == 0:
 		float_text("block", Color(0.7, 0.8, 0.95))
@@ -88,6 +96,8 @@ func heal(amount: int) -> void:
 	if amount <= 0 or not is_alive():
 		return
 	hp += amount
+	if is_player:
+		Sfx.play("heal")
 	float_text("+%d" % amount, Color(0.4, 1, 0.5))
 	queue_redraw()
 
@@ -96,6 +106,7 @@ func add_shield(amount: int) -> void:
 	if amount <= 0:
 		return
 	shield += amount
+	Sfx.play("shield")
 	float_text("+%d shield" % amount, Color(0.7, 0.8, 0.95))
 	queue_redraw()
 
@@ -115,6 +126,7 @@ func poison(damage: int, turns: int) -> void:
 ## Pushes the next attack back.
 func freeze(turns: int) -> void:
 	countdown += turns
+	Sfx.play("freeze")
 	float_text("frozen", Color(0.6, 0.9, 1))
 	modulate = Color(0.6, 0.85, 1)
 	create_tween().tween_property(self, "modulate", Color.WHITE, 0.8)
