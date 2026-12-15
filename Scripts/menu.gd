@@ -203,26 +203,37 @@ func _header(title: String, back := "") -> HBoxContainer:
 func _hero_stage(height: float, char_scale: float) -> Control:
 	var stage := PanelContainer.new()
 	stage.custom_minimum_size.y = height
-	var s := UIKit.style(Color(0.3, 0.55, 0.85), 26, Color(1, 1, 1, 0.25), 3, 0)
-	stage.add_theme_stylebox_override("panel", s)
+	# The panel's rounded shape clips the scenery; the border goes on top.
+	stage.add_theme_stylebox_override("panel", UIKit.style(Scenery.SKY_TOP, 26, Color.TRANSPARENT, 0, 0))
+	stage.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	var holder := Control.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.clip_contents = true
 	stage.add_child(holder)
-	var ground := ColorRect.new()
-	ground.color = Color(0.3, 0.7, 0.35)
-	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.add_child(ground)
+	var frame := Panel.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var border := UIKit.style(Color.TRANSPARENT, 26, Color(1, 1, 1, 0.25), 3, 0)
+	border.draw_center = false
+	frame.add_theme_stylebox_override("panel", border)
+	stage.add_child(frame)
+	# The same dusk scene as the battles, so the hero stands in their world.
+	var floor_at := func() -> float: return holder.size.y - 40.0
+	var started := Time.get_ticks_msec()
+	holder.draw.connect(func() -> void:
+		Scenery.draw(holder, Rect2(Vector2.ZERO, holder.size), floor_at.call(), (Time.get_ticks_msec() - started) / 1000.0))
+	var redraw := Timer.new()
+	redraw.wait_time = 1.0 / 30.0
+	redraw.autostart = true
+	redraw.timeout.connect(holder.queue_redraw)
+	holder.add_child(redraw)
 	var fighter := Fighter.new().setup(Profile.player_name, 100, Profile.skin_color(), true)
 	fighter.show_bars = false
 	fighter.gear = Profile.equipped_ids()
 	fighter.scale = Vector2(char_scale, char_scale)
 	holder.add_child(fighter)
+	stage.move_child(frame, -1)
 	var place := func() -> void:
-		var floor_y := holder.size.y - 40.0
-		fighter.position = Vector2(holder.size.x / 2 + 20 * char_scale, floor_y)
-		ground.position = Vector2(0, floor_y)
-		ground.size = Vector2(holder.size.x, 44)
+		fighter.position = Vector2(holder.size.x / 2 + 20 * char_scale, floor_at.call())
+		holder.queue_redraw()
 	holder.resized.connect(place)
 	place.call_deferred()
 	return stage

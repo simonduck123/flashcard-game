@@ -35,6 +35,12 @@ var gear := {}
 var show_bars := true
 ## Off for gear icons, which draw only the gear.
 var show_body := true
+## Which creature this is, e.g. "slime" or "ogre". Picks extra details.
+var kind := ""
+## Drives the idle animation, the hit shake and blinking.
+var _time := randf() * 10.0
+var _hurt := 0.0
+var _blink := randf_range(1.0, 4.0)
 
 
 func setup(p_name: String, p_hp: int, p_color: Color, p_is_player := false) -> Fighter:
@@ -64,11 +70,14 @@ func take_damage(amount: int, color := Color(1, 0.85, 0.2), big := false) -> int
 	else:
 		float_text("-%d" % amount, color, big)
 	queue_redraw()
+	_hurt = 1.0
+	burst(color if lost > 0 else Color(0.75, 0.85, 1.0), 10)
 	var flash := create_tween()
 	flash.tween_property(self, "modulate", Color(1, 0.4, 0.4), 0.08)
 	flash.tween_property(self, "modulate", Color.WHITE, 0.12)
 	if hp == 0:
 		defeated.emit()
+		burst(body_color.lightened(0.2), 22)
 		flash.tween_property(self, "modulate:a", 0.0, 0.3)
 		flash.tween_callback(func() -> void: died.emit())
 	return lost
@@ -117,61 +126,253 @@ func center() -> Vector2:
 	return global_position + Vector2(0, -BODY_SIZE.y * 0.5 * scale.y)
 
 
+func _process(delta: float) -> void:
+	if not show_body:
+		return
+	_time += delta
+	_hurt = maxf(0.0, _hurt - delta * 4.0)
+	_blink -= delta
+	if _blink < -0.12:
+		_blink = randf_range(2.0, 5.0)
+	queue_redraw()
+
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
-	# Body stands on the track line at y = 0.
-	var body := Rect2(Vector2(-BODY_SIZE.x / 2, -BODY_SIZE.y), BODY_SIZE)
 	if not show_body:
 		_draw_gear_body()
 		_draw_gear_top()
 		return
-	draw_rect(body, body_color)
-	draw_rect(body, body_color.darkened(0.5), false, 2.0)
-	_draw_gear_body()
-	if is_boss:
-		# A little crown so bosses stand out.
-		var top := -BODY_SIZE.y
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(-18, top), Vector2(-18, top - 12), Vector2(-9, top - 5), Vector2(0, top - 14),
-			Vector2(9, top - 5), Vector2(18, top - 12), Vector2(18, top)]), Color(1, 0.8, 0.2))
-	# Eyes look right for the player and left for enemies.
-	var look := 6.0 if is_player else -6.0
-	for ex in [-10.0, 10.0]:
-		draw_circle(Vector2(ex + look, -BODY_SIZE.y + 22), 5.0, Color.WHITE)
-		draw_circle(Vector2(ex + look * 1.4, -BODY_SIZE.y + 22), 2.5, Color.BLACK)
+	# Soft shadow on the ground. Bats float, so theirs is smaller.
+	var flying := kind == "bat"
+	draw_set_transform(Vector2(0, 1), 0, Vector2(1, 0.22))
+	draw_circle(Vector2.ZERO, 22.0 if flying else 34.0, Color(0, 0, 0, 0.28))
+	# Idle breathing: a gentle squash around the feet, plus a shake when hit.
+	var breath := sin(_time * 3.2) * 0.035
+	var shake := sin(_time * 70.0) * 5.0 * _hurt
+	var lift := (-10.0 + sin(_time * 6.0) * 5.0) if flying else 0.0
+	draw_set_transform(Vector2(shake, lift), 0, Vector2(1.0 - breath, 1.0 + breath))
+	match kind:
+		"slime":
+			_draw_slime()
+		"bat":
+			_draw_bat()
+		_:
+			_draw_block()
+	draw_set_transform(Vector2(shake, lift), 0, Vector2(1.0 - breath, 1.0 + breath))
 	if burn_turns > 0:
 		for fx in [-14.0, 0.0, 14.0]:
-			draw_colored_polygon(PackedVector2Array([Vector2(fx - 5, -4), Vector2(fx, -20), Vector2(fx + 5, -4)]), Color(1, 0.55, 0.1, 0.9))
+			var flick := sin(_time * 14.0 + fx) * 4.0
+			draw_colored_polygon(PackedVector2Array([Vector2(fx - 6, -2), Vector2(fx, -24 - flick), Vector2(fx + 6, -2)]), Color(1, 0.45, 0.1, 0.9))
+			draw_colored_polygon(PackedVector2Array([Vector2(fx - 3, -2), Vector2(fx, -14 - flick), Vector2(fx + 3, -2)]), Color(1, 0.9, 0.3))
 	if poison_turns > 0:
-		for px in [-16.0, 16.0]:
-			draw_circle(Vector2(px, -BODY_SIZE.y * 0.45), 5.0, Color(0.5, 0.95, 0.3, 0.85))
-	_draw_gear_top()
+		for i in 3:
+			var t := fmod(_time * 0.8 + i / 3.0, 1.0)
+			draw_circle(Vector2(-18 + i * 18, -BODY_SIZE.y * (0.3 + t * 0.8)), 4.0 * (1.0 - t * 0.5), Color(0.5, 0.95, 0.3, 0.9 * (1.0 - t)))
+	draw_set_transform(Vector2.ZERO)
 	if not show_bars:
 		return
-	# HP bar and name above the body.
-	var bar := Rect2(Vector2(-BODY_SIZE.x / 2 - 4, -BODY_SIZE.y - 24), Vector2(BODY_SIZE.x + 8, 8))
-	draw_rect(bar, Color(0.15, 0.15, 0.15))
+	# Name, hp and a rounded hp bar above the body.
+	var top := -BODY_SIZE.y + lift - _head_room()
+	var bar := Rect2(Vector2(-BODY_SIZE.x / 2 - 6, top - 26), Vector2(BODY_SIZE.x + 12, 10))
+	_box(bar.grow(2), Color(0.05, 0.04, 0.12, 0.85), 6)
 	var filled := bar
 	filled.size.x *= float(hp) / float(max_hp)
-	draw_rect(filled, Color(0.3, 0.85, 0.35) if is_player else Color(0.9, 0.25, 0.25))
+	if filled.size.x >= 4:
+		var fill := Color(0.35, 0.9, 0.45) if is_player else Color(0.95, 0.3, 0.32)
+		_box(filled, fill, 5)
+		_box(Rect2(filled.position + Vector2(2, 1), Vector2(filled.size.x - 4, 3)), fill.lightened(0.35), 2)
 	if shield > 0:
-		var shield_bar := bar
-		shield_bar.position.y -= 5
-		shield_bar.size.y = 4
-		shield_bar.size.x *= minf(1.0, float(shield) / float(max_hp))
-		draw_rect(shield_bar, Color(0.75, 0.85, 1.0))
+		var shield_bar := Rect2(bar.position - Vector2(0, 8), Vector2(bar.size.x * minf(1.0, float(shield) / float(max_hp)), 5))
+		_box(shield_bar, Color(0.75, 0.88, 1.0), 3)
 	var hp_text := "%d" % hp
 	if shield > 0:
 		hp_text += " +%d" % shield
-	draw_string(font, Vector2(-60, -BODY_SIZE.y - 30), hp_text, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color(1, 1, 1, 0.85))
-	draw_string(font, Vector2(-60, -BODY_SIZE.y - 46), display_name, HORIZONTAL_ALIGNMENT_CENTER, 120, 15)
+	_text(font, Vector2(-60, top - 33), hp_text, 12, Color(1, 1, 1, 0.9))
+	_text(font, Vector2(-60, top - 50), display_name, 15, Color.WHITE)
 	if not is_player:
 		# Countdown to this enemy's next attack, under its feet.
 		var danger := countdown <= 1
-		var center := Vector2(0, 18)
-		draw_circle(center, 11, Color(0.85, 0.2, 0.2) if danger else Color(0.2, 0.2, 0.25))
-		draw_string(font, center + Vector2(-20, 5), str(countdown), HORIZONTAL_ALIGNMENT_CENTER, 40, 14)
-		draw_string(font, Vector2(-60, 46), "ATK %d" % attack, HORIZONTAL_ALIGNMENT_CENTER, 120, 10, Color(1, 0.6, 0.5))
+		var at := Vector2(0, 19)
+		var pulse := 1.0 + (0.12 * sin(_time * 10.0) if danger else 0.0)
+		draw_circle(at, 12.5 * pulse, Color(0.05, 0.04, 0.12, 0.9))
+		draw_circle(at, 10.5 * pulse, Color(0.9, 0.22, 0.25) if danger else Color(0.3, 0.26, 0.5))
+		draw_string(font, at + Vector2(-20, 5), str(countdown), HORIZONTAL_ALIGNMENT_CENTER, 40, 14)
+		_text(font, Vector2(-60, 46), "ATK %d" % attack, 10, Color(1, 0.7, 0.6))
+
+
+## How far hats, horns and crowns stick up above the body, so the hp bar
+## sits above them.
+func _head_room() -> float:
+	match kind:
+		"witch":
+			return 44.0
+		"imp", "dragon":
+			return 16.0
+	return 14.0 if is_boss else 0.0
+
+
+## Centred text with a dark outline, so it reads on any sky.
+func _text(font: Font, at: Vector2, text: String, font_size: int, color: Color) -> void:
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, 120, font_size, 4, Color(0.05, 0.03, 0.12, 0.85))
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, 120, font_size, color)
+
+
+func _box(r: Rect2, color: Color, radius: int, border := Color.TRANSPARENT, border_width := 0) -> void:
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.set_corner_radius_all(radius)
+	s.border_color = border
+	s.set_border_width_all(border_width)
+	s.anti_aliasing = true
+	draw_style_box(s, r)
+
+
+## The standard rounded body, with a few extras for each kind of creature.
+func _draw_block() -> void:
+	var c := body_color
+	var top := -BODY_SIZE.y
+	var w := BODY_SIZE.x / 2
+	var dark := c.darkened(0.45)
+	# Bits behind the body.
+	match kind:
+		"imp":
+			var tail := PackedVector2Array()
+			for i in 9:
+				var t := i / 8.0
+				tail.append(Vector2(w + 2 + t * 20, -10 - t * 26 + sin(t * 4.0 + _time * 3.0) * 5.0))
+			draw_polyline(tail, dark, 4.0)
+			var tip := tail[tail.size() - 1]
+			draw_colored_polygon(PackedVector2Array([tip + Vector2(-6, 2), tip + Vector2(0, -9), tip + Vector2(6, 2)]), dark)
+		"dragon":
+			var flap := sin(_time * 4.0) * 6.0
+			for side in [-1.0, 1.0]:
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(side * (w - 6), top + 26), Vector2(side * (w + 30), top + 4 - flap),
+					Vector2(side * (w + 22), top + 30), Vector2(side * (w + 30), top + 44 + flap * 0.4), Vector2(side * (w - 4), top + 48)]), c.darkened(0.3))
+			for i in 4:
+				var sx := -w + 8 + i * 13.0
+				draw_colored_polygon(PackedVector2Array([Vector2(sx - 6, top + 2), Vector2(sx, top - 10), Vector2(sx + 6, top + 2)]), Color(0.95, 0.75, 0.3))
+		"goblin":
+			for side in [-1.0, 1.0]:
+				draw_colored_polygon(PackedVector2Array([Vector2(side * (w - 2), top + 14), Vector2(side * (w + 20), top + 6), Vector2(side * (w - 2), top + 32)]), c)
+				draw_colored_polygon(PackedVector2Array([Vector2(side * (w - 1), top + 18), Vector2(side * (w + 12), top + 12), Vector2(side * (w - 1), top + 27)]), c.lightened(0.25))
+	var body := Rect2(Vector2(-w, top), BODY_SIZE)
+	_box(body, c, 14 if not is_player else 10, dark, 3)
+	# A light band on top and a darker belly give it some roundness.
+	_box(Rect2(-w + 6, top + 5, BODY_SIZE.x - 12, 8), Color(c.lightened(0.3), 0.55), 4)
+	_box(Rect2(-w + 6, -16, BODY_SIZE.x - 12, 11), Color(dark, 0.35), 5)
+	match kind:
+		"golem":
+			draw_polyline(PackedVector2Array([Vector2(-w + 8, top + 40), Vector2(-w + 18, top + 48), Vector2(-w + 14, top + 60)]), dark, 2.0)
+			draw_polyline(PackedVector2Array([Vector2(w - 10, top + 8), Vector2(w - 18, top + 16), Vector2(w - 12, top + 24)]), dark, 2.0)
+			_box(Rect2(-w - 2, top - 3, 24, 9), Color(0.4, 0.7, 0.35), 4)
+		"imp":
+			for side in [-1.0, 1.0]:
+				draw_colored_polygon(PackedVector2Array([Vector2(side * 8, top + 1), Vector2(side * 20, top - 16), Vector2(side * 20, top + 1)]), Color(0.25, 0.1, 0.12))
+	_draw_gear_body()
+	_draw_face(Vector2(0, top + 24))
+	match kind:
+		"ogre":
+			for side in [-1.0, 1.0]:
+				draw_colored_polygon(PackedVector2Array([Vector2(side * 10, top + 44), Vector2(side * 13, top + 33), Vector2(side * 16, top + 44)]), Color(1, 0.96, 0.85))
+		"dragon":
+			for side in [-1.0, 1.0]:
+				draw_colored_polygon(PackedVector2Array([Vector2(side * 14, top + 2), Vector2(side * 26, top - 18), Vector2(side * 22, top + 4)]), Color(0.95, 0.9, 0.75))
+		"witch":
+			draw_colored_polygon(PackedVector2Array([Vector2(-w - 10, top + 6), Vector2(-4, top - 44), Vector2(12, top - 30), Vector2(w + 10, top + 6)]), Color(0.18, 0.1, 0.25))
+			_box(Rect2(-w - 12, top + 1, BODY_SIZE.x + 24, 8), Color(0.18, 0.1, 0.25), 4)
+			_box(Rect2(-w + 2, top - 3, BODY_SIZE.x - 4, 5), Color(0.95, 0.6, 0.2), 2)
+	if is_boss and kind != "witch":
+		# A little crown so bosses stand out.
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-18, top), Vector2(-18, top - 12), Vector2(-9, top - 5), Vector2(0, top - 14),
+			Vector2(9, top - 5), Vector2(18, top - 12), Vector2(18, top)]), Color(1, 0.8, 0.2))
+		draw_circle(Vector2(0, top - 4), 2.5, Color(0.9, 0.15, 0.25))
+	_draw_gear_top()
+
+
+## A wobbly jelly dome with a shine.
+func _draw_slime() -> void:
+	var c := body_color
+	var points := PackedVector2Array()
+	var wobble := sin(_time * 5.0) * 2.0
+	for i in 25:
+		var a := PI + PI * i / 24.0
+		points.append(Vector2(cos(a) * (32 + wobble), sin(a) * (60 - wobble) - 4))
+	for i in 7:
+		var x := 32.0 - i * (64.0 / 6.0)
+		points.append(Vector2(x, -2 + (3.0 if i % 2 == 0 else -1.0)))
+	draw_colored_polygon(points, c)
+	points.append(points[0])
+	draw_polyline(points, c.darkened(0.45), 3.0, true)
+	draw_circle(Vector2(-15, -44), 6, Color(1, 1, 1, 0.4))
+	draw_circle(Vector2(-6, -50), 3, Color(1, 1, 1, 0.4))
+	_draw_face(Vector2(0, -32))
+
+
+## A round body with flapping wings, drawn floating.
+func _draw_bat() -> void:
+	var c := body_color
+	var center := Vector2(0, -44)
+	var flap := sin(_time * 12.0)
+	for side in [-1.0, 1.0]:
+		var tip := center + Vector2(side * 44, -18 - flap * 14)
+		draw_colored_polygon(PackedVector2Array([
+			center + Vector2(side * 12, -10), tip, center + Vector2(side * 36, 4 - flap * 4),
+			center + Vector2(side * 26, 2), center + Vector2(side * 18, 12)]), c.darkened(0.25))
+	draw_circle(center, 25, c.darkened(0.45))
+	draw_circle(center, 22, c)
+	for side in [-1.0, 1.0]:
+		draw_colored_polygon(PackedVector2Array([center + Vector2(side * 6, -18), center + Vector2(side * 16, -34), center + Vector2(side * 18, -14)]), c)
+	draw_circle(center + Vector2(-7, -10), 4, Color(1, 1, 1, 0.3))
+	_draw_face(center + Vector2(0, -2))
+	for side in [-1.0, 1.0]:
+		draw_colored_polygon(PackedVector2Array([center + Vector2(side * 3 - 2, 10), center + Vector2(side * 3, 16), center + Vector2(side * 3 + 2, 10)]), Color.WHITE)
+
+
+## Eyes with a shine, a blink every few seconds and, on enemies, angry brows.
+func _draw_face(at: Vector2) -> void:
+	var look := 6.0 if is_player else -6.0
+	var shut := _blink < 0.0
+	for ex in [-10.0, 10.0]:
+		var eye := at + Vector2(ex + look, 0)
+		if shut:
+			draw_line(eye + Vector2(-5, 0), eye + Vector2(5, 0), Color(0.08, 0.06, 0.12), 2.5)
+			continue
+		draw_circle(eye, 5.5, Color.WHITE)
+		draw_circle(eye + Vector2(look * 0.4, 0.5), 3.0, Color(0.08, 0.06, 0.12))
+		draw_circle(eye + Vector2(look * 0.4 - 1.2, -1.2), 1.1, Color.WHITE)
+		if not is_player:
+			# Brows slope down toward the middle of the face.
+			var to_mid := -1.0 if ex > 0 else 1.0
+			draw_line(eye + Vector2(-to_mid * 6, -10), eye + Vector2(to_mid * 5, -6), Color(0.08, 0.06, 0.12), 2.5)
+	if _hurt > 0.3:
+		draw_circle(at + Vector2(look, 12), 4, Color(0.08, 0.06, 0.12))
+
+
+## A quick spray of sparks from the middle of the body.
+func burst(color: Color, amount: int) -> void:
+	var p := CPUParticles2D.new()
+	p.position = Vector2(0, -BODY_SIZE.y * 0.5)
+	p.one_shot = true
+	p.amount = amount
+	p.lifetime = 0.5
+	p.explosiveness = 1.0
+	p.direction = Vector2(0, -1)
+	p.spread = 180.0
+	p.initial_velocity_min = 90.0
+	p.initial_velocity_max = 190.0
+	p.gravity = Vector2(0, 380)
+	p.scale_amount_min = 2.5
+	p.scale_amount_max = 5.0
+	var fade := Gradient.new()
+	fade.set_color(0, color)
+	fade.set_color(1, Color(color, 0.0))
+	p.color_ramp = fade
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.0).timeout.connect(p.queue_free)
 
 
 ## A number or word that floats up and fades out.

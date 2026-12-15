@@ -847,7 +847,7 @@ func _build_pause_menu() -> void:
 	_pause_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_pause_menu.visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.05, 0.06, 0.09, 0.94)
+	dim.color = Color(UIKit.BG.darkened(0.3), 0.95)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_pause_menu.add_child(dim)
 	var center := CenterContainer.new()
@@ -896,6 +896,9 @@ func _build_ui() -> void:
 	_atk_label = SwipeCard.label("", 24, Color(1, 0.75, 0.6))
 	_atk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ui.add_child(_atk_label)
+	for hud in [_wave_label, _level_label, _atk_label]:
+		hud.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.15, 0.8))
+		hud.add_theme_constant_override("outline_size", 6)
 
 	_xp_bar = ProgressBar.new()
 	_xp_bar.show_percentage = false
@@ -927,19 +930,23 @@ func _build_ui() -> void:
 	_card_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ui.add_child(_card_layer)
 
-	var colors := [Color(0.22, 0.42, 0.75), Color(0.85, 0.48, 0.15)]
+	var colors := [UIKit.BLUE.darkened(0.08), UIKit.ORANGE.darkened(0.05)]
 	for i in 2:
 		var button := Button.new()
 		button.focus_mode = Control.FOCUS_NONE
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		button.add_theme_font_size_override("font_size", 30)
+		button.add_theme_font_size_override("font_size", 32)
+		button.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.25))
+		button.add_theme_constant_override("outline_size", 4)
+		# Chunky, with a darker bottom edge that squashes when pressed.
 		for state in ["normal", "hover", "pressed", "disabled"]:
-			var style := StyleBoxFlat.new()
-			style.bg_color = colors[i].darkened(0.25 if state == "pressed" else 0.0)
-			style.set_corner_radius_all(20)
-			style.set_content_margin_all(12)
-			style.shadow_color = Color(0, 0, 0, 0.35)
-			style.shadow_size = 6
+			var c: Color = colors[i].darkened(0.2) if state == "pressed" else colors[i]
+			var style := UIKit.style(c, 24, c.darkened(0.4), 0, 12)
+			style.border_width_bottom = 0 if state == "pressed" else 8
+			style.content_margin_top = 20 if state == "pressed" else 12
+			style.shadow_color = Color(0, 0, 0, 0.3)
+			style.shadow_size = 8
+			style.shadow_offset = Vector2(0, 4)
 			button.add_theme_stylebox_override(state, style)
 		button.add_theme_color_override("font_disabled_color", Color.WHITE)
 		button.pressed.connect(func() -> void: _answer(-1 if i == 0 else 1))

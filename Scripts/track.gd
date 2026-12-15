@@ -23,6 +23,7 @@ var hp_mult := 1.0
 var slow := 0
 @onready var fx: Fx = Fx.new()
 var _lunge: Tween
+var _time := 0.0
 
 
 func _ready() -> void:
@@ -51,6 +52,7 @@ func spawn_wave(wave: int, speed_bonus := 0) -> void:
 	if wave % GameData.BOSS_EVERY == 0:
 		var look: Dictionary = GameData.BOSSES[(wave / GameData.BOSS_EVERY - 1) % GameData.BOSSES.size()]
 		var boss := _add_enemy(look.name, look.color, roundi(base.hp * 3.2), roundi(base.atk * 1.8), 3 - speed_bonus, 0)
+		boss.kind = String(look.name).to_lower()
 		boss.is_boss = true
 		boss.scale = BIG_SCALE
 	else:
@@ -59,10 +61,11 @@ func spawn_wave(wave: int, speed_bonus := 0) -> void:
 		var share := 1.0 if count == 1 else 1.25 / count
 		var kinds := GameData.ENEMIES.keys()
 		for i in count:
-			var kind: Dictionary = GameData.ENEMIES[kinds.pick_random()]
+			var id: String = kinds.pick_random()
+			var kind: Dictionary = GameData.ENEMIES[id]
 			var hp := roundi(base.hp * kind.hp * share)
 			var atk := roundi(base.atk * kind.atk * (1.0 if count == 1 else 0.7))
-			_add_enemy(kind.name, kind.color, hp, atk, kind.cd - speed_bonus, i)
+			_add_enemy(kind.name, kind.color, hp, atk, kind.cd - speed_bonus, i).kind = id
 	_layout()
 
 
@@ -189,14 +192,16 @@ func _walk_player(animate: bool) -> void:
 		player.position = to
 
 
+func _process(delta: float) -> void:
+	_time += delta
+	queue_redraw()
+
+
 func _draw() -> void:
 	var size := get_viewport_rect().size
 	var y := ground_y()
-	# Sky and ground behind the fight.
-	draw_rect(Rect2(0, 0, size.x, y), Color(0.2, 0.24, 0.33))
-	draw_rect(Rect2(0, y, size.x, 90), Color(0.19, 0.27, 0.2))
-	draw_line(Vector2(0, y), Vector2(size.x, y), Color(1, 1, 1, 0.35), 3.0)
-	var x := 10.0
-	while x <= size.x:
-		draw_line(Vector2(x, y + 10), Vector2(x + 14, y + 10), Color(1, 1, 1, 0.1), 2.0)
-		x += 48.0
+	var boss := enemies.any(func(e: Fighter) -> bool: return e.is_boss)
+	Scenery.draw(self, Rect2(Vector2.ZERO, size), y, _time, boss)
+	# Below the ground, the same purple as the menus, behind the cards.
+	var under := y + 92.0
+	Scenery.gradient(self, Rect2(0, under, size.x, size.y - under), Scenery.DIRT_LOW, UIKit.BG)
