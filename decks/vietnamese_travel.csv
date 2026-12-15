@@ -1,0 +1,32 @@
+word,translation,example,power,multiplier
+khách sạn,hotel,Khách sạn này gần biển.,1,1
+sân bay,airport,Tôi đang đi ra sân bay.,1,1
+xe buýt,bus,Xe buýt số mấy đi trung tâm?,1,1
+xe máy,motorbike,Ở Việt Nam ai cũng đi xe máy.,1,1
+xe ôm,motorbike taxi,Đi xe ôm rất nhanh.,1,1
+vé,ticket,Tôi muốn mua hai vé.,1,1
+tàu hỏa,train,Tàu hỏa đi Huế lúc mấy giờ?,1,1
+biển,sea / beach,Chúng tôi đi biển vào cuối tuần.,1,1
+núi,mountain,Sa Pa có nhiều núi đẹp.,1,1
+bên trái,on the left,Ngân hàng ở bên trái.,1,1
+bên phải,on the right,Khách sạn ở bên phải.,1,1
+đi thẳng,to go straight,Đi thẳng khoảng một trăm mét.,1,1
+ở đâu,where,Bạn sống ở đâu?,1,1
+nhà vệ sinh,toilet,"Xin lỗi, nhà vệ sinh ở đâu?",1,1
+bệnh viện,hospital,Bệnh viện gần nhất ở đâu?,1,1
+ngân hàng,bank,Ngân hàng mở cửa lúc tám giờ.,1,1
+gần,near,Khách sạn rất gần chợ.,1,1
+xa,far,Sân bay có xa không?,1,1
+đắt,expensive,Cái này đắt quá!,1,1
+rẻ,cheap,Ở đây đồ ăn rẻ lắm.,1,1
+mở cửa,to open,Cửa hàng mấy giờ mở cửa?,1,1
+đóng cửa,to close,Bảo tàng đóng cửa lúc năm giờ.,1,1
+hộ chiếu,passport,Đây là hộ chiếu của tôi.,1,1
+bản đồ,map,Bạn có bản đồ không?,1,1
+giúp,to help,Bạn có thể giúp tôi không?,1,1
+đợi,to wait,Bạn đợi tôi một chút nhé.,1,1
+mua,to buy,Tôi muốn mua cái này.,1,1
+đường,street / road,Con đường này rất đông.,1,1
+thành phố,city,Thành phố Hồ Chí Minh rất lớn.,1,1
+mưa,rain,Hôm nay trời mưa to.,1,1
+nắng,sunny,"Trời nắng quá, đi biển thôi!",1,1

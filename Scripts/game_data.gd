@@ -215,6 +215,18 @@ const DECKS := {
 		"desc": "Order food, pay the bill and find the train station.", "color": Color(0.96, 0.6, 0.15)},
 	"spanish_basics": {"name": "Spanish Basics", "language": "Spanish", "path": "res://decks/spanish_basics.csv",
 		"desc": "Hola! The first 30 words for getting around in Spanish.", "color": Color(0.95, 0.75, 0.15)},
+	"german_b1_work": {"name": "German B1: Work & Study", "language": "German", "path": "res://decks/german_b1_work.csv",
+		"desc": "Applications, interviews, contracts and life at the office.", "color": Color(0.24, 0.45, 0.85)},
+	"german_b1_opinions": {"name": "German B1: Opinions", "language": "German", "path": "res://decks/german_b1_opinions.csv",
+		"desc": "Say what you think: obwohl, trotzdem, deshalb and feelings.", "color": Color(0.55, 0.3, 0.8)},
+	"german_b1_everyday": {"name": "German B1: Everyday Life", "language": "German", "path": "res://decks/german_b1_everyday.csv",
+		"desc": "Health, renting a flat, neighbours and the environment.", "color": Color(0.2, 0.65, 0.6)},
+	"vietnamese_basics": {"name": "Vietnamese Basics", "language": "Vietnamese", "path": "res://decks/vietnamese_basics.csv",
+		"desc": "Xin chào! Greetings, family, numbers and first verbs.", "color": Color(0.85, 0.15, 0.2)},
+	"vietnamese_food": {"name": "Vietnamese Food", "language": "Vietnamese", "path": "res://decks/vietnamese_food.csv",
+		"desc": "Phở, bánh mì and cà phê: order and pay like a local.", "color": Color(0.3, 0.7, 0.3)},
+	"vietnamese_travel": {"name": "Vietnamese Travel", "language": "Vietnamese", "path": "res://decks/vietnamese_travel.csv",
+		"desc": "Buses, motorbikes, directions and finding your hotel.", "color": Color(0.95, 0.8, 0.2)},
 }
 const DEFAULT_DECK := "german_basics"
 

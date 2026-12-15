@@ -480,17 +480,38 @@ static func bare(word: String) -> String:
 
 
 ## The card's example sentence with its word blanked out, or "" if the word
-## doesn't appear as written (verbs are often conjugated).
+## doesn't appear as written (verbs are often conjugated). Words of more than
+## one part, like Vietnamese "cảm ơn", are blanked as a whole.
 func _gap_sentence(card: Dictionary) -> String:
 	var example: String = card.get("example", "")
-	var target := bare(card.word).to_lower()
+	var target := bare(card.word).to_lower().split(" ", false)
 	var parts := example.split(" ")
-	for i in parts.size():
-		var core := parts[i].rstrip(",.!?;:'\"").lstrip("\"'")
-		if core.to_lower() == target:
-			parts[i] = parts[i].replace(core, "_____")
-			return " ".join(parts)
+	var n := target.size()
+	if n == 0:
+		return ""
+	for i in parts.size() - n + 1:
+		var found := true
+		for j in n:
+			if _word_core(parts[i + j]).to_lower() != target[j]:
+				found = false
+				break
+		if not found:
+			continue
+		var first := parts[i]
+		var last := parts[i + n - 1]
+		var first_core := _word_core(first)
+		var last_core := _word_core(last)
+		var before := first.substr(0, first.find(first_core))
+		var after := last.substr(last.rfind(last_core) + last_core.length())
+		var blanked := parts.slice(0, i)
+		blanked.append(before + "_____" + after)
+		blanked.append_array(parts.slice(i + n))
+		return " ".join(blanked)
 	return ""
+
+
+static func _word_core(part: String) -> String:
+	return part.rstrip(",.!?;:'\"").lstrip("\"'")
 
 
 # --- Leveling and rewards -------------------------------------------------
