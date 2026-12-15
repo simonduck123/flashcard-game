@@ -10,8 +10,12 @@ extends Node2D
 ## every cleared wave lets you pick a new word card. Each run starts with a
 ## blessing that changes how words are asked, and the starting words are
 ## the ones you have seen least lately, so no two runs feel the same.
+##
+## The deck, the hero's look and gear come from the Profile autoload, set
+## up on the start menu. Gear adds stats, pets act every few right answers,
+## and every run pays out coins for the shop.
 
-const DECK_PATH := "res://decks/german_basics.csv"
+const MENU_SCENE := "res://Scenes/Menu.tscn"
 const START_DECK := 8
 const BASE_ATK := 10
 ## Each right answer in a streak adds this much damage, up to STREAK_CAP.
@@ -23,7 +27,7 @@ const QUICK_TIME := 2.5
 const ATK_PER_LEVEL := 2
 const WAVE_HEAL := 0.1
 const WEAPON_NOTE := "Weapons fire by themselves. ATK is the number at the top right."
-const ARTICLES := ["der ", "die ", "das "]
+const ARTICLES := ["der ", "die ", "das ", "el ", "la ", "los ", "las "]
 
 var all_cards: Array[Dictionary] = []
 var pool: Array[Dictionary] = []        # words not in the deck yet
@@ -54,6 +58,13 @@ var autoplay := false
 var weapons: WeaponSystem
 var relics: Array[String] = []
 var phoenix_used := false
+var deck_id := GameData.DEFAULT_DECK
+var language := "German"
+var gear := {}                          # summed stats of equipped items
+var pet := {}                           # the equipped pet item, or {}
+var pet_charge := 0
+var bosses_beaten := 0
+var run_over := false
 
 @onready var track: Track = %Track
 @onready var ui: CanvasLayer = %UI
@@ -71,13 +82,23 @@ var _card_layer: Control
 var _ghosts: Array[Panel] = []
 var _buttons: Array[Button] = []
 var _announcing := 0
+var _pause_button: Button
+var _pause_menu: Control
 
 
 func _ready() -> void:
 	randomize()
 	autoplay = OS.get_cmdline_user_args().has("--autoplay")
 	ChoicePanel.autoplay = autoplay
-	all_cards = load_deck(DECK_PATH)
+	get_tree().quit_on_go_back = false
+	deck_id = Profile.deck_id
+	language = Profile.deck().language
+	gear = Profile.gear_stats()
+	pet = Profile.pet()
+	all_cards = GameData.load_deck(Profile.deck().path)
+	track.player.display_name = Profile.player_name
+	track.player.body_color = Profile.skin_color()
+	track.player.gear = Profile.equipped
 	_build_ui()
 	if OS.get_cmdline_user_args().has("--tough"):
 		# Testing aid: a sturdy player so autoplay reaches late waves.
@@ -86,7 +107,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 	if all_cards.size() < 2:
-		_streak_label.text = "Could not load %s" % DECK_PATH
+		_streak_label.text = "Could not load %s" % Profile.deck().path
 		return
 	weapons = WeaponSystem.new(self, track)
 	add_child(weapons)
@@ -95,32 +116,12 @@ func _ready() -> void:
 	_start_run()
 
 
-func load_deck(path: String) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		push_error("Could not open deck %s: %s" % [path, error_string(FileAccess.get_open_error())])
-		return result
-	var header := file.get_csv_line()
-	while not file.eof_reached():
-		var row := file.get_csv_line()
-		if row.size() < 2 or row[0].strip_edges().is_empty():
-			continue
-		var card := {}
-		for i in header.size():
-			card[header[i].strip_edges()] = row[i].strip_edges() if i < row.size() else ""
-		# Every card has a power (its level) and a multiplier. Missing values default to 1.
-		card["power"] = _to_int(card.get("power", ""), 1)
-		card["multiplier"] = _to_int(card.get("multiplier", ""), 1)
-		result.append(card)
-	return result
-
-
 # --- Run flow -------------------------------------------------------------
 
 func _start_run() -> void:
 	progress.start_run()
 	pool = all_cards.duplicate(true)
+	_apply_gear()
 	_update_hud()
 
 	var ids: Array = GameData.BLESSINGS.keys()
@@ -129,9 +130,9 @@ func _start_run() -> void:
 	var options := ids.map(func(id: String) -> Dictionary:
 		var b: Dictionary = GameData.BLESSINGS[id]
 		return {"title": b.name, "body": b.desc, "color": b.color, "tag": "BLESSING"})
-	var subtitle := "Pick a blessing for this run"
-	if progress.best_wave() > 0:
-		subtitle += "\nBest so far: wave %d" % progress.best_wave()
+	var subtitle := "%s\nPick a blessing for this run" % Profile.deck().name
+	if Profile.best_wave(deck_id) > 0:
+		subtitle += "\nBest so far: wave %d" % Profile.best_wave(deck_id)
 	var perk_names: Array[String] = []
 	for id in GameData.PERKS:
 		if progress.perk_level(id) > 0:
@@ -193,7 +194,7 @@ func _make_card(source: Dictionary) -> Dictionary:
 
 func _start_wave() -> void:
 	track.spawn_wave(wave, 1 if blessing_id == "speed" else 0)
-	var start_shield := int(GameData.ability_value("iron", abilities.get("iron", 0)) + perk_value("armor"))
+	var start_shield := int(GameData.ability_value("iron", abilities.get("iron", 0)) + perk_value("armor") + gear_value("shield"))
 	if start_shield > 0:
 		track.player.add_shield(start_shield)
 	if wave % GameData.BOSS_EVERY == 0:
@@ -328,6 +329,11 @@ func _play_card(card: Dictionary, fast: bool) -> void:
 			await get_tree().create_timer(0.15).timeout
 			_announce("THUNDER!", Color(1, 0.95, 0.4))
 			track.lightning(roundi(atk * GameData.ability_value("thunder", abilities.thunder) / 100.0 * damage_bonus()))
+	if not pet.is_empty() and not track.living().is_empty():
+		pet_charge += 1
+		if pet_charge >= pet.pet.every:
+			pet_charge = 0
+			await _pet_act()
 	await get_tree().create_timer(0.3).timeout
 
 
@@ -369,7 +375,7 @@ func _hit(target, damage: float, big := false) -> void:
 	var enemy: Fighter = target
 	track._lunge_player()
 	var color := Color(1, 0.85, 0.2)
-	var crit_chance := GameData.ability_value("crit", abilities.get("crit", 0)) + perk_value("keen")
+	var crit_chance := GameData.ability_value("crit", abilities.get("crit", 0)) + perk_value("keen") + gear_value("crit")
 	if relics.has("glass_dice"):
 		crit_chance += 25.0
 	if randf() * 100.0 < crit_chance:
@@ -393,7 +399,7 @@ func card_scale(card: Dictionary) -> float:
 
 
 func damage_bonus() -> float:
-	var bonus := 1.0 + GameData.ability_value("sharp", abilities.get("sharp", 0)) / 100.0
+	var bonus := 1.0 + (GameData.ability_value("sharp", abilities.get("sharp", 0)) + gear_value("damage")) / 100.0
 	if blessing_id == "sentence":
 		bonus += 0.3
 	elif blessing_id == "glass":
@@ -433,7 +439,7 @@ func _make_question(card: Dictionary) -> Dictionary:
 	var q := {}
 	match GameData.weighted_pick(modes):
 		"reverse":
-			q = {"prompt": "Say it in German", "text": card.translation, "right": card.word, "wrong": other.word}
+			q = {"prompt": "Say it in %s" % language, "text": card.translation, "right": card.word, "wrong": other.word}
 		"gap":
 			q = {"prompt": "Fill the gap", "text": gap, "right": bare(card.word), "wrong": bare(other.word)}
 		_:
@@ -490,7 +496,7 @@ func _gap_sentence(card: Dictionary) -> String:
 
 func _on_enemy_killed(enemy: Fighter) -> void:
 	var gain := (6.0 + 2.0 * wave) * (3.0 if enemy.is_boss else 1.0)
-	var bonus := 1.0 + (GameData.ability_value("brain", abilities.get("brain", 0)) + perk_value("scholar")) / 100.0
+	var bonus := 1.0 + (GameData.ability_value("brain", abilities.get("brain", 0)) + perk_value("scholar") + gear_value("xp")) / 100.0
 	if blessing_id == "reverse":
 		bonus += 0.4
 	xp += roundi(gain * bonus)
@@ -512,6 +518,7 @@ func _explode(at: Vector2, damage: int) -> void:
 
 
 func _on_player_hit(enemy: Fighter, amount: int) -> void:
+	Profile.vibrate()
 	if abilities.has("thorns") and enemy.is_alive():
 		enemy.take_damage(maxi(1, roundi(amount * GameData.ability_value("thorns", abilities.thorns) / 100.0)), Color(0.6, 1, 0.5))
 
@@ -656,8 +663,9 @@ func _relic_pick() -> void:
 ## A wave is beaten: heal a little, pick a new card, and the next wave comes.
 func _wave_clear() -> void:
 	await get_tree().create_timer(0.5).timeout
-	track.player.heal(roundi(track.player.max_hp * (WAVE_HEAL + perk_value("recovery") / 100.0)))
+	track.player.heal(roundi(track.player.max_hp * (WAVE_HEAL + (perk_value("recovery") + gear_value("heal")) / 100.0)))
 	if wave % GameData.BOSS_EVERY == 0:
+		bosses_beaten += 1
 		await _relic_pick()
 	if wave % GameData.BOSS_EVERY == 0:
 		await _perk_pick()
@@ -735,24 +743,142 @@ func _apply_perk(id: String, levels: int) -> void:
 			atk += amount
 
 
+## A stat from equipped gear, e.g. "crit" or "xp".
+func gear_value(key: String) -> float:
+	return float(gear.get(key, 0))
+
+
 func perk_value(id: String) -> float:
 	return float(GameData.PERKS[id].value * progress.perk_level(id))
 
 
 func _game_over() -> void:
-	var is_best := progress.finish_run(wave)
+	run_over = true
+	_pause_button.visible = false
+	var old_best := Profile.best_wave(deck_id)
+	var earned := _finish_run()
 	var answered := right_total + wrong_total
 	var lines: Array[String] = [
-		"Reached wave %d%s" % [wave, "  (new best!)" if is_best else "  (best %d)" % progress.best_wave()],
+		"Reached wave %d%s" % [wave, "  (new best!)" if wave > old_best else "  (best %d)" % old_best],
 		"Right answers: %d / %d" % [right_total, answered],
 		"Best streak: %d   Level: %d" % [best_streak, level],
+		"Coins earned: +%d   (you have %d)" % [earned, Profile.coins],
 	]
 	if not missed.is_empty():
 		var review := missed.slice(0, 6).map(func(w: String) -> String:
 			return "%s = %s" % [w, all_cards.filter(func(c: Dictionary) -> bool: return c.word == w)[0].translation])
 		lines.append("\nWords to review:\n" + "\n".join(PackedStringArray(review)))
-	await choice.ask("Defeated", "", [{"title": "New run", "body": "\n".join(PackedStringArray(lines)), "color": Color(0.86, 0.26, 0.2)}])
-	get_tree().reload_current_scene()
+	var pick := await choice.ask("Defeated", "\n".join(PackedStringArray(lines)), [
+		{"title": "Play again", "body": "Same deck, new run.", "color": UIKit.GREEN},
+		{"title": "Main menu", "body": "Spend your coins on gear or pick another deck.", "color": UIKit.BLUE}])
+	if pick == 0:
+		get_tree().reload_current_scene()
+	else:
+		get_tree().change_scene_to_file(MENU_SCENE)
+
+
+## Saves the run to the profile and pays out coins. Returns the coins.
+func _finish_run() -> int:
+	progress.finish_run(wave)
+	return Profile.finish_run(deck_id, wave, right_total, wrong_total, level, bosses_beaten)
+
+
+# --- Gear and pets --------------------------------------------------------
+
+## Flat stats from equipped gear. The rest are read where they are used.
+func _apply_gear() -> void:
+	atk += int(gear_value("atk"))
+	track.player.max_hp += int(gear_value("hp"))
+	track.player.hp += int(gear_value("hp"))
+	track.player.queue_redraw()
+
+
+## The pet does its thing every few right answers.
+func _pet_act() -> void:
+	var info: Dictionary = pet.pet
+	var power: float = info.power / 100.0
+	var from := track.player.pet_center()
+	var fx := track.fx
+	_announce(pet.name.to_upper() + "!", pet.color.lightened(0.3))
+	match info.kind:
+		"bite", "fire":
+			var target := track.front_enemy()
+			if target == null:
+				return
+			await fx.projectile(from, target.center(), pet.color, 12.0, 0.2)
+			_hit(target, atk * power * damage_bonus())
+			if info.kind == "fire" and is_instance_valid(target) and target.is_alive():
+				target.ignite(maxi(2, roundi(atk * 0.35)), 3)
+		"breath":
+			for enemy in track.living():
+				fx.projectile(from, enemy.center(), pet.color, 12.0, 0.2)
+			await get_tree().create_timer(0.2).timeout
+			for enemy in track.living():
+				_hit(enemy, atk * power * damage_bonus())
+				if enemy.is_alive():
+					enemy.ignite(maxi(2, roundi(atk * 0.3)), 3)
+		"heal":
+			fx.ring(from, pet.color, 70)
+			track.player.heal(roundi(track.player.max_hp * power))
+		"shield":
+			fx.ring(from, pet.color, 70)
+			track.player.add_shield(roundi(atk * power))
+	_update_hud()
+
+
+# --- Pause ----------------------------------------------------------------
+
+func _notification(what: int) -> void:
+	# The Android back button opens and closes the pause menu, and leaving
+	# the app pauses the run.
+	if _pause_menu == null or run_over:
+		return
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_set_paused(not _pause_menu.visible)
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		_set_paused(true)
+
+
+func _set_paused(on: bool) -> void:
+	get_tree().paused = on
+	_pause_menu.visible = on
+
+
+func _build_pause_menu() -> void:
+	_pause_menu = Control.new()
+	_pause_menu.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
+	_pause_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_menu.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.06, 0.09, 0.94)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_menu.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_menu.add_child(center)
+	var box := UIKit.vbox(18)
+	box.custom_minimum_size.x = 620
+	center.add_child(box)
+	var title := UIKit.label("Paused", 52)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var resume := UIKit.button("Resume", UIKit.GREEN, 36, 110)
+	resume.pressed.connect(_set_paused.bind(false))
+	box.add_child(resume)
+	box.add_child(UIKit.settings_rows())
+	var quit := UIKit.button("Quit run", UIKit.RED.darkened(0.2), 26, 80)
+	var armed := [false]
+	quit.pressed.connect(func() -> void:
+		if not armed[0]:
+			armed[0] = true
+			quit.text = "Tap again to quit (you keep your coins)"
+			return
+		run_over = true
+		_finish_run()
+		get_tree().paused = false
+		get_tree().change_scene_to_file(MENU_SCENE))
+	box.add_child(quit)
+	ui.add_child(_pause_menu)
 
 
 # --- UI -------------------------------------------------------------------
@@ -823,11 +949,17 @@ func _build_ui() -> void:
 		ui.add_child(button)
 		_buttons.append(button)
 
+	_pause_button = UIKit.button("II", Color(0, 0, 0, 0.45), 26, 56)
+	_pause_button.size = Vector2(64, 56)
+	_pause_button.pressed.connect(_set_paused.bind(true))
+	ui.add_child(_pause_button)
+
 	_footer = SwipeCard.label("", 20, Color(1, 1, 1, 0.5))
 	_footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui.add_child(_footer)
-	# Keep the pick panel above everything else.
+	# Keep the pick panel above everything else, and the pause menu above that.
 	ui.move_child(choice, -1)
+	_build_pause_menu()
 
 
 func _card_home() -> Vector2:
@@ -841,7 +973,9 @@ func _layout() -> void:
 	_wave_label.position = Vector2(margin, 18)
 	_level_label.position = Vector2(0, 22)
 	_level_label.size = Vector2(screen.x, 30)
-	_atk_label.position = Vector2(screen.x - 220 - margin, 22)
+	_pause_button.position = Vector2(screen.x - 64 - margin, 12)
+	_pause_button.size = Vector2(64, 56)
+	_atk_label.position = Vector2(screen.x - 220 - margin - 80, 22)
 	_atk_label.size = Vector2(220, 30)
 	_xp_bar.position = Vector2(margin, 64)
 	_xp_bar.size = Vector2(screen.x - margin * 2, 14)
@@ -937,6 +1071,8 @@ func _update_streak() -> void:
 	if draw_pile.size() > 0:
 		next = "   Next: %s" % GameData.CARD_TYPES[draw_pile.back().type].name
 	_footer.text = "%s   Deck %d%s" % [GameData.BLESSINGS[blessing_id].name, deck.size(), next]
+	if not pet.is_empty():
+		_footer.text += "   %s %d/%d" % [pet.name, pet_charge, pet.pet.every]
 
 
 func _announce(text: String, color: Color) -> void:
@@ -960,6 +1096,3 @@ func _announce(text: String, color: Color) -> void:
 		_announcing -= 1
 		label.queue_free())
 
-
-func _to_int(text: String, fallback: int) -> int:
-	return text.to_int() if text.is_valid_int() else fallback

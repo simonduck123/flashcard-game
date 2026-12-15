@@ -204,3 +204,42 @@ const PERKS := {
 
 static func perk_text(id: String, level: int) -> String:
 	return PERKS[id].desc % (PERKS[id].value * level)
+
+
+## The word decks a player can pick on the home screen. Each one keeps its
+## own best wave. language: used in prompts like "Say it in German".
+const DECKS := {
+	"german_basics": {"name": "German Basics", "language": "German", "path": "res://decks/german_basics.csv",
+		"desc": "Hello, thank you, family, food and everyday verbs.", "color": Color(0.86, 0.26, 0.2)},
+	"german_food_travel": {"name": "German Food & Travel", "language": "German", "path": "res://decks/german_food_travel.csv",
+		"desc": "Order food, pay the bill and find the train station.", "color": Color(0.96, 0.6, 0.15)},
+	"spanish_basics": {"name": "Spanish Basics", "language": "Spanish", "path": "res://decks/spanish_basics.csv",
+		"desc": "Hola! The first 30 words for getting around in Spanish.", "color": Color(0.95, 0.75, 0.15)},
+}
+const DEFAULT_DECK := "german_basics"
+
+
+## Reads a deck CSV: word, translation, example, power, multiplier.
+static func load_deck(path: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_error("Could not open deck %s: %s" % [path, error_string(FileAccess.get_open_error())])
+		return result
+	var header := file.get_csv_line()
+	while not file.eof_reached():
+		var row := file.get_csv_line()
+		if row.size() < 2 or row[0].strip_edges().is_empty():
+			continue
+		var card := {}
+		for i in header.size():
+			card[header[i].strip_edges()] = row[i].strip_edges() if i < row.size() else ""
+		# Every card has a power (its level) and a multiplier. Missing values default to 1.
+		card["power"] = _to_int(card.get("power", ""), 1)
+		card["multiplier"] = _to_int(card.get("multiplier", ""), 1)
+		result.append(card)
+	return result
+
+
+static func _to_int(text: String, fallback: int) -> int:
+	return text.to_int() if text.is_valid_int() else fallback

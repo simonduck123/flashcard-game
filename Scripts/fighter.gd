@@ -29,6 +29,10 @@ var burn_turns := 0
 ## Poison stacks: each new dose adds to the damage per turn.
 var poison_damage := 0
 var poison_turns := 0
+## Equipped gear, slot -> item id. Drawn on the player.
+var gear := {}
+## Off on the menu screens, where only the character is shown.
+var show_bars := true
 
 
 func setup(p_name: String, p_hp: int, p_color: Color, p_is_player := false) -> Fighter:
@@ -117,6 +121,7 @@ func _draw() -> void:
 	var body := Rect2(Vector2(-BODY_SIZE.x / 2, -BODY_SIZE.y), BODY_SIZE)
 	draw_rect(body, body_color)
 	draw_rect(body, body_color.darkened(0.5), false, 2.0)
+	_draw_gear_body()
 	if is_boss:
 		# A little crown so bosses stand out.
 		var top := -BODY_SIZE.y
@@ -134,6 +139,9 @@ func _draw() -> void:
 	if poison_turns > 0:
 		for px in [-16.0, 16.0]:
 			draw_circle(Vector2(px, -BODY_SIZE.y * 0.45), 5.0, Color(0.5, 0.95, 0.3, 0.85))
+	_draw_gear_top()
+	if not show_bars:
+		return
 	# HP bar and name above the body.
 	var bar := Rect2(Vector2(-BODY_SIZE.x / 2 - 4, -BODY_SIZE.y - 24), Vector2(BODY_SIZE.x + 8, 8))
 	draw_rect(bar, Color(0.15, 0.15, 0.15))
@@ -178,3 +186,105 @@ func float_text(text: String, color: Color, big := false) -> void:
 	t.tween_property(label, "position:y", label.position.y - 40, 0.7)
 	t.tween_property(label, "modulate:a", 0.0, 0.7).set_delay(0.2)
 	t.chain().tween_callback(label.queue_free)
+
+
+# --- Gear -----------------------------------------------------------------
+
+func _item(slot: String) -> Dictionary:
+	var id: String = gear.get(slot, "")
+	return Equipment.ITEMS[id] if Equipment.ITEMS.has(id) else {}
+
+
+## Armor and charm sit on the body, under the eyes.
+func _draw_gear_body() -> void:
+	var w := BODY_SIZE.x / 2
+	var armor := _item("armor")
+	if not armor.is_empty():
+		var c: Color = armor.color
+		draw_rect(Rect2(-w - 3, -40, BODY_SIZE.x + 6, 34), c)
+		draw_rect(Rect2(-w - 3, -40, BODY_SIZE.x + 6, 34), c.darkened(0.45), false, 2.0)
+		draw_rect(Rect2(-w - 3, -14, BODY_SIZE.x + 6, 5), c.darkened(0.35))
+		if gear.armor in ["knight_plate", "chainmail"]:
+			for x in [-14.0, 0.0, 14.0]:
+				draw_line(Vector2(x, -38), Vector2(x, -16), c.lightened(0.3), 1.5)
+	var charm := _item("charm")
+	if not charm.is_empty():
+		var at := Vector2(0, -32)
+		draw_line(Vector2(-10, -42), at, Color(1, 0.9, 0.5), 1.5)
+		draw_line(Vector2(10, -42), at, Color(1, 0.9, 0.5), 1.5)
+		draw_colored_polygon(PackedVector2Array([at + Vector2(0, -6), at + Vector2(6, 0), at + Vector2(0, 6), at + Vector2(-6, 0)]), charm.color)
+
+
+## Helmet, weapon and pet go over everything else.
+func _draw_gear_top() -> void:
+	var top := -BODY_SIZE.y
+	var w := BODY_SIZE.x / 2
+	var helmet := _item("helmet")
+	if not helmet.is_empty():
+		var c: Color = helmet.color
+		match gear.helmet:
+			"wizard_hat":
+				draw_colored_polygon(PackedVector2Array([Vector2(-w - 8, top + 4), Vector2(6, top - 22), Vector2(w + 8, top + 4)]), c)
+				draw_circle(Vector2(6, top - 22), 4, Color(1, 0.9, 0.3))
+			"crown":
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(-20, top + 2), Vector2(-20, top - 12), Vector2(-10, top - 4), Vector2(0, top - 15),
+					Vector2(10, top - 4), Vector2(20, top - 12), Vector2(20, top + 2)]), c)
+				draw_circle(Vector2(0, top - 3), 3, Color(0.9, 0.15, 0.25))
+			_:
+				draw_rect(Rect2(-w - 3, top - 8, BODY_SIZE.x + 6, 18), c)
+				draw_rect(Rect2(-w - 3, top - 8, BODY_SIZE.x + 6, 18), c.darkened(0.45), false, 2.0)
+				if gear.helmet == "iron_helm":
+					draw_line(Vector2(0, top - 8), Vector2(0, top + 10), c.darkened(0.4), 3.0)
+	var weapon := _item("weapon")
+	if not weapon.is_empty():
+		var c: Color = weapon.color
+		var hand := Vector2(w + 6, -26)
+		var id: String = gear.weapon
+		if id == "magic_staff":
+			draw_line(hand + Vector2(0, 20), hand + Vector2(0, -58), Color(0.5, 0.35, 0.2), 4.0)
+			draw_circle(hand + Vector2(0, -62), 8, c)
+			draw_circle(hand + Vector2(0, -62), 4, c.lightened(0.5))
+		elif id == "battle_axe":
+			draw_line(hand + Vector2(0, 12), hand + Vector2(0, -50), Color(0.45, 0.3, 0.18), 4.0)
+			draw_colored_polygon(PackedVector2Array([hand + Vector2(2, -50), hand + Vector2(20, -60), hand + Vector2(20, -30), hand + Vector2(2, -38)]), c)
+		else:
+			var length := 56.0 if id in ["dragon_slayer", "flame_blade"] else 46.0
+			draw_colored_polygon(PackedVector2Array([hand + Vector2(-3, -6), hand + Vector2(-3, -length), hand + Vector2(0, -length - 7), hand + Vector2(3, -length), hand + Vector2(3, -6)]), c)
+			draw_line(hand + Vector2(-9, -6), hand + Vector2(9, -6), c.darkened(0.4), 4.0)
+			draw_line(hand + Vector2(0, -6), hand + Vector2(0, 4), Color(0.4, 0.26, 0.15), 4.0)
+	var pet := _item("pet")
+	if not pet.is_empty():
+		_draw_pet(gear.pet, pet.color, Vector2(-w - 30, 0))
+
+
+## A small creature standing behind the player.
+func _draw_pet(id: String, c: Color, feet: Vector2) -> void:
+	var body := Rect2(feet + Vector2(-14, -22), Vector2(28, 20))
+	if id == "baby_dragon":
+		draw_colored_polygon(PackedVector2Array([feet + Vector2(-4, -20), feet + Vector2(-22, -38), feet + Vector2(4, -26)]), c.darkened(0.25))
+	if id == "turtle":
+		draw_circle(feet + Vector2(0, -10), 14, c.darkened(0.3))
+		draw_circle(feet + Vector2(14, -10), 6, c)
+		draw_circle(feet + Vector2(16, -12), 1.8, Color.BLACK)
+		return
+	draw_rect(body, c)
+	var head := feet + Vector2(12, -26)
+	draw_circle(head, 10, c)
+	if id in ["puppy", "fox"]:
+		draw_colored_polygon(PackedVector2Array([head + Vector2(-8, -4), head + Vector2(-4, -16), head + Vector2(0, -6)]), c.darkened(0.3))
+		draw_colored_polygon(PackedVector2Array([head + Vector2(2, -6), head + Vector2(7, -16), head + Vector2(9, -3)]), c.darkened(0.3))
+	if id == "owl":
+		draw_circle(head + Vector2(-3, 0), 4, Color.WHITE)
+		draw_circle(head + Vector2(5, 0), 4, Color.WHITE)
+		draw_circle(head + Vector2(-3, 0), 2, Color.BLACK)
+		draw_circle(head + Vector2(5, 0), 2, Color.BLACK)
+		return
+	draw_circle(head + Vector2(4, -2), 2.2, Color.BLACK)
+	if id == "fox" or id == "baby_dragon":
+		draw_line(feet + Vector2(-14, -12), feet + Vector2(-24, -22), c, 5.0)
+
+
+## Where the pet's attacks start from, in global coordinates.
+func pet_center() -> Vector2:
+	return global_position + Vector2(-BODY_SIZE.x / 2 - 30, -16) * scale
