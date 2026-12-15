@@ -1,8 +1,8 @@
 extends Node
 ## The player's profile, loaded once at startup (autoload "Profile").
 ## Holds everything that lasts between runs apart from word stats and
-## permanent perks (those are in WordProgress): name and look, coins,
-## owned and equipped gear, the chosen deck, run history and settings.
+## permanent perks (those are in WordProgress): name and look, the gear
+## bag and what is equipped, the chosen deck, run history and settings.
 
 signal changed
 
@@ -11,16 +11,17 @@ const HISTORY_SIZE := 20
 
 var player_name := "Hero"
 var skin := 0
-var coins := 0
 var deck_id := GameData.DEFAULT_DECK
-var owned: Array = []
-## slot -> item id
+## Every piece of gear you have: {uid, id, tier}. Equipped ones too.
+var bag: Array = []
+## slot -> uid of the equipped piece
 var equipped := {}
-## Newest first. Each: {deck, wave, right, wrong, level, coins, bosses, time}
+var _next_uid := 1
+## Newest first. Each: {deck, wave, right, wrong, level, loot, bosses, time}
 var history: Array = []
 ## deck id -> best wave reached
 var best := {}
-var totals := {"runs": 0, "right": 0, "wrong": 0, "coins": 0, "bosses": 0}
+var totals := {"runs": 0, "right": 0, "wrong": 0, "loot": 0, "merges": 0, "bosses": 0}
 var settings := {"volume": 0.8, "vibration": true, "speed": 1.0}
 
 
@@ -34,12 +35,12 @@ func load_profile() -> void:
 	var fresh := file.load(PATH) != OK
 	player_name = file.get_value("player", "name", "Hero")
 	skin = file.get_value("player", "skin", 0)
-	coins = file.get_value("player", "coins", 0)
 	deck_id = file.get_value("player", "deck", GameData.DEFAULT_DECK)
 	if not DeckLibrary.has(deck_id):
 		deck_id = GameData.DEFAULT_DECK
-	owned = file.get_value("gear", "owned", Equipment.STARTER_ITEMS.duplicate())
-	equipped = file.get_value("gear", "equipped", {"weapon": "wooden_sword", "armor": "cloth_tunic"})
+	bag = file.get_value("bag", "pieces", [])
+	equipped = file.get_value("bag", "equipped", {})
+	_next_uid = file.get_value("bag", "next_uid", 1)
 	history = file.get_value("runs", "history", [])
 	best = file.get_value("runs", "best", {})
 	var saved_totals: Dictionary = file.get_value("runs", "totals", {})
@@ -47,10 +48,16 @@ func load_profile() -> void:
 	var saved_settings: Dictionary = file.get_value("settings", "values", {})
 	settings.merge(saved_settings, true)
 	# Drop anything that no longer exists after an update.
-	owned = owned.filter(func(id: String) -> bool: return Equipment.ITEMS.has(id))
+	bag = bag.filter(func(piece: Dictionary) -> bool: return Equipment.ITEMS.has(piece.id))
 	for slot in equipped.keys():
-		if not owned.has(equipped[slot]):
+		if piece(equipped[slot]).is_empty():
 			equipped.erase(slot)
+	if not file.has_section("bag"):
+		bag.clear()
+		equipped.clear()
+		for id in Equipment.STARTER_ITEMS:
+			equip(add_piece(id, 0).uid)
+		fresh = true
 	if fresh:
 		save()
 
@@ -59,10 +66,10 @@ func save() -> void:
 	var file := ConfigFile.new()
 	file.set_value("player", "name", player_name)
 	file.set_value("player", "skin", skin)
-	file.set_value("player", "coins", coins)
 	file.set_value("player", "deck", deck_id)
-	file.set_value("gear", "owned", owned)
-	file.set_value("gear", "equipped", equipped)
+	file.set_value("bag", "pieces", bag)
+	file.set_value("bag", "equipped", equipped)
+	file.set_value("bag", "next_uid", _next_uid)
 	file.set_value("runs", "history", history)
 	file.set_value("runs", "best", best)
 	file.set_value("runs", "totals", totals)
@@ -87,32 +94,54 @@ func choose_deck(id: String) -> void:
 
 
 func gear_stats() -> Dictionary:
-	return Equipment.total_stats(equipped)
+	return Equipment.total_stats(equipped_pieces())
 
 
+func equipped_pieces() -> Array:
+	return equipped.values().map(piece).filter(func(p: Dictionary) -> bool: return not p.is_empty())
+
+
+## slot -> item id, for drawing the hero.
+func equipped_ids() -> Dictionary:
+	var result := {}
+	for slot in equipped:
+		result[slot] = piece(equipped[slot]).id
+	return result
+
+
+## The equipped pet as {name, color, pet: {kind, every, power}}, or {}.
 func pet() -> Dictionary:
-	var id: String = equipped.get("pet", "")
-	return Equipment.ITEMS[id] if Equipment.ITEMS.has(id) else {}
+	var p := piece(equipped.get("pet", -1))
+	if p.is_empty():
+		return {}
+	var item: Dictionary = Equipment.ITEMS[p.id]
+	return {"name": item.name, "color": item.color, "pet": Equipment.pet_of(p.id, p.tier)}
 
 
 # --- Gear -----------------------------------------------------------------
 
-func can_buy(id: String) -> bool:
-	return not owned.has(id) and coins >= Equipment.ITEMS[id].price
+func piece(uid: int) -> Dictionary:
+	for p in bag:
+		if p.uid == uid:
+			return p
+	return {}
 
 
-func buy(id: String) -> bool:
-	if not can_buy(id):
-		return false
-	coins -= Equipment.ITEMS[id].price
-	owned.append(id)
-	equip(id)
-	return true
+func is_equipped(uid: int) -> bool:
+	return equipped.values().has(uid)
 
 
-func equip(id: String) -> void:
-	if owned.has(id):
-		equipped[Equipment.ITEMS[id].slot] = id
+func add_piece(id: String, tier: int) -> Dictionary:
+	var p := {"uid": _next_uid, "id": id, "tier": tier}
+	_next_uid += 1
+	bag.append(p)
+	return p
+
+
+func equip(uid: int) -> void:
+	var p := piece(uid)
+	if not p.is_empty():
+		equipped[Equipment.ITEMS[p.id].slot] = uid
 		save()
 
 
@@ -121,28 +150,92 @@ func unequip(slot: String) -> void:
 	save()
 
 
+## All pieces with the same item and tier as `p`.
+func copies_of(p: Dictionary) -> Array:
+	return bag.filter(func(o: Dictionary) -> bool: return o.id == p.id and o.tier == p.tier)
+
+
+func can_merge(p: Dictionary) -> bool:
+	return p.tier < Equipment.MAX_TIER and copies_of(p).size() >= Equipment.MERGE_COUNT
+
+
+## Merges 3 copies of `p` into one piece of the next tier. If one of them
+## is equipped, the new piece takes its place. Returns the new piece.
+func merge(p: Dictionary) -> Dictionary:
+	if not can_merge(p):
+		return {}
+	var copies := copies_of(p)
+	# The equipped copy (if any) is the one that survives.
+	copies.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(is_equipped(a.uid)) > int(is_equipped(b.uid)))
+	var keep: Dictionary = copies[0]
+	for i in range(1, Equipment.MERGE_COUNT):
+		bag.erase(copies[i])
+	keep.tier += 1
+	totals.merges += 1
+	save()
+	return keep
+
+
+## Merges everything that can be merged, lowest tiers first. Returns the
+## new pieces.
+func merge_all() -> Array:
+	var made := []
+	for tier in Equipment.MAX_TIER:
+		var found := true
+		while found:
+			found = false
+			for p in bag:
+				if p.tier == tier and can_merge(p):
+					made.append(merge(p))
+					found = true
+					break
+	# Only keep the final result of chains (Common -> Rare -> Epic).
+	return made.filter(func(p: Dictionary) -> bool: return bag.has(p)).reduce(
+		func(acc: Array, p: Dictionary) -> Array: return acc if acc.has(p) else acc + [p], [])
+
+
+## How many merges are possible right now.
+func merges_ready() -> int:
+	var seen := {}
+	var count := 0
+	for p in bag:
+		var key := "%s/%d" % [p.id, p.tier]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		if p.tier < Equipment.MAX_TIER:
+			count += copies_of(p).size() / Equipment.MERGE_COUNT
+	return count
+
+
 # --- Runs -----------------------------------------------------------------
 
-## Coins for a finished run, before gear bonuses.
-static func run_coins(wave: int, right: int, bosses: int) -> int:
-	return 10 * wave + 2 * right + 40 * bosses
+## How many gear drops a run gives: one per two waves reached (at least
+## one), and one better drop per boss.
+static func run_drops(wave: int) -> int:
+	return maxi(1, wave / 2)
 
 
-## Stores a finished run and pays out its coins. Returns the coins earned.
-func finish_run(deck: String, wave: int, right: int, wrong: int, level: int, bosses: int) -> int:
-	var earned := roundi(run_coins(wave, right, bosses) * (1.0 + gear_stats().coins / 100.0))
-	coins += earned
+## Stores a finished run and hands out its gear. Returns the new pieces.
+func finish_run(deck: String, wave: int, right: int, wrong: int, level: int, bosses: int) -> Array:
+	var loot := []
+	for i in run_drops(wave):
+		var drop := Equipment.roll_drop()
+		loot.append(add_piece(drop.id, drop.tier))
+	for i in bosses:
+		var drop := Equipment.roll_drop(true)
+		loot.append(add_piece(drop.id, drop.tier))
 	totals.runs += 1
 	totals.right += right
 	totals.wrong += wrong
-	totals.coins += earned
+	totals.loot += loot.size()
 	totals.bosses += bosses
 	best[deck] = maxi(best.get(deck, 0), wave)
 	history.push_front({"deck": deck, "wave": wave, "right": right, "wrong": wrong, "level": level,
-		"coins": earned, "bosses": bosses, "time": Time.get_unix_time_from_system()})
+		"loot": loot.size(), "bosses": bosses, "time": Time.get_unix_time_from_system()})
 	history = history.slice(0, HISTORY_SIZE)
 	save()
-	return earned
+	return loot
 
 
 func best_wave(deck := "") -> int:
