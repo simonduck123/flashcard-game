@@ -1,68 +1,97 @@
 extends Node2D
-## Loads all cards from CSV, gives the player a small starting deck and deals
-## a hand at the bottom of the screen. Dragging a card up plays it: the player
-## answers a multiple choice question, and a correct answer raises the
-## player's attack damage and performs the card's attack (standard, split or
-## combo). A turn is at least two cards, then the enemies hit back. Beating
-## every enemy ends the round, adds new cards to the deck and spawns a
-## harder group. Nothing is saved yet.
+## A run of the swipe card roguelike.
+##
+## Your words are cards. One card at a time sits in the middle of the
+## screen with two answers under it. Swipe the card toward the right answer
+## (or tap it) and the card's effect fires at the enemies: strike, sweep,
+## fire and so on. Right answers in a row build a streak multiplier, and
+## the same card type twice in a row is a chain. Enemies count down and hit
+## back. Kills give XP, every level up offers a new or upgraded ability, and
+## every cleared wave lets you pick a new word card. Each run starts with a
+## blessing that changes how words are asked, and the starting words are
+## the ones you have seen least lately, so no two runs feel the same.
 
 const DECK_PATH := "res://decks/german_basics.csv"
-const HAND_SIZE := 4
-const OPTION_COUNT := 4
-const CARD_GAP := 16.0
-const HAND_BOTTOM_MARGIN := 56.0
-## How far above its slot a card must be released to count as played.
-const PLAY_DISTANCE := 130.0
-const BASE_ATTACK := 10
-const START_DECK_SIZE := 8
-const CARDS_PER_ROUND := 3
-const STRIKE_DELAY := 0.12
-## Cards the player may always play in a turn. A combo allows more.
-const TURN_CARDS := 2
+const START_DECK := 8
+const BASE_ATK := 10
+## Each right answer in a streak adds this much damage, up to STREAK_CAP.
+const STREAK_STEP := 0.1
+const STREAK_CAP := 15
+## Each extra card of the same type in a row adds this much.
+const CHAIN_STEP := 0.25
+const QUICK_TIME := 2.5
+const ATK_PER_LEVEL := 2
+const WAVE_HEAL := 0.1
+const ARTICLES := ["der ", "die ", "das "]
 
-var cards: Array[Dictionary] = []   # every card in the CSV: {word, translation, example, power, multiplier}
-var pool: Array[Dictionary] = []    # cards the player has not been given yet
-var deck: Array[Dictionary] = []    # the player's cards, each with an attack "type"
-var draw_pile: Array[int] = []      # indices into deck, shuffled
-var hand: Array[CardView] = []      # one entry per slot, null while empty
-var played: CardView = null         # the card being asked about
-var correct_count := 0
-var wrong_count := 0
-var total_damage := 0
-var attack_damage := BASE_ATTACK
-var round_number := 1
-## Cards of the same type answered correctly in a row within one turn
-## stack up into a combo.
-var stack_type := ""
-var stack_count := 0
-var plays_this_turn := 0
-var busy := false
+var all_cards: Array[Dictionary] = []
+var pool: Array[Dictionary] = []        # words not in the deck yet
+var deck: Array[Dictionary] = []        # this run's cards
+var draw_pile: Array[Dictionary] = []
+var progress := WordProgress.new()
+var blessing_id := "classic"
+var abilities := {}                     # ability id -> level
+var level := 1
+var xp := 0
+var atk := BASE_ATK
+var wave := 1
+var streak := 0
+var best_streak := 0
+var last_type := ""
+var chain := 0
+var charged := 1.0
+var thunder_count := 0
+var right_total := 0
+var wrong_total := 0
+var missed: Array[String] = []
+var pending_levels := 0
+var active: SwipeCard = null
+var question := {}
+var asked_at := 0.0
+var resolving := true
+var autoplay := false
+var weapons: WeaponSystem
+var relics: Array[String] = []
+var phoenix_used := false
 
 @onready var track: Track = %Track
-@onready var hand_node: Control = %Hand
-@onready var quiz: Quiz = %Quiz
-@onready var reward: Reward = %Reward
-@onready var status_label: Label = %StatusLabel
-@onready var hint_label: Label = %HintLabel
+@onready var ui: CanvasLayer = %UI
+@onready var choice: ChoicePanel = %Choice
+
+var _wave_label: Label
+var _level_label: Label
+var _atk_label: Label
+var _xp_bar: ProgressBar
+var _skills: HFlowContainer
+var _streak_label: Label
+var _feedback_label: Label
+var _footer: Label
+var _card_layer: Control
+var _ghosts: Array[Panel] = []
+var _buttons: Array[Button] = []
+var _announcing := 0
 
 
 func _ready() -> void:
 	randomize()
-	cards = load_deck(DECK_PATH)
-	quiz.finished.connect(_on_quiz_finished)
-	get_viewport().size_changed.connect(_layout_hand)
-	if cards.is_empty():
-		hint_label.text = "Could not load %s" % DECK_PATH
+	autoplay = OS.get_cmdline_user_args().has("--autoplay")
+	ChoicePanel.autoplay = autoplay
+	all_cards = load_deck(DECK_PATH)
+	_build_ui()
+	if OS.get_cmdline_user_args().has("--tough"):
+		# Testing aid: a sturdy player so autoplay reaches late waves.
+		track.player.max_hp = 5000
+		track.player.hp = 5000
+	get_viewport().size_changed.connect(_layout)
+	_layout()
+	if all_cards.size() < 2:
+		_streak_label.text = "Could not load %s" % DECK_PATH
 		return
-	pool = cards.duplicate()
-	pool.shuffle()
-	_gain_cards(START_DECK_SIZE)
-	hand.resize(HAND_SIZE)
-	track.player.died.connect(_game_over)
-	track.spawn_round(round_number)
-	_layout_hand()
-	_start_turn()
+	weapons = WeaponSystem.new(self, track)
+	add_child(weapons)
+	track.enemy_killed.connect(_on_enemy_killed)
+	track.player_hit.connect(_on_player_hit)
+	_start_run()
 
 
 func load_deck(path: String) -> Array[Dictionary]:
@@ -79,226 +108,798 @@ func load_deck(path: String) -> Array[Dictionary]:
 		var card := {}
 		for i in header.size():
 			card[header[i].strip_edges()] = row[i].strip_edges() if i < row.size() else ""
-		# Every card has a power and a multiplier. Missing values default to 1.
+		# Every card has a power (its level) and a multiplier. Missing values default to 1.
 		card["power"] = _to_int(card.get("power", ""), 1)
 		card["multiplier"] = _to_int(card.get("multiplier", ""), 1)
 		result.append(card)
 	return result
 
 
-## Where the card in `slot` rests, in the hand's coordinates.
-func slot_position(slot: int) -> Vector2:
-	var screen := get_viewport_rect().size
-	var total := HAND_SIZE * CardView.CARD_SIZE.x + (HAND_SIZE - 1) * CARD_GAP
-	var x := (screen.x - total) / 2 + slot * (CardView.CARD_SIZE.x + CARD_GAP)
-	return Vector2(x, screen.y - CardView.CARD_SIZE.y - HAND_BOTTOM_MARGIN)
+# --- Run flow -------------------------------------------------------------
+
+func _start_run() -> void:
+	progress.start_run()
+	pool = all_cards.duplicate(true)
+	_update_hud()
+
+	var ids: Array = GameData.BLESSINGS.keys()
+	ids.shuffle()
+	ids = ids.slice(0, 3)
+	var options := ids.map(func(id: String) -> Dictionary:
+		var b: Dictionary = GameData.BLESSINGS[id]
+		return {"title": b.name, "body": b.desc, "color": b.color, "tag": "BLESSING"})
+	var subtitle := "Pick a blessing for this run"
+	if progress.best_wave() > 0:
+		subtitle += "\nBest so far: wave %d" % progress.best_wave()
+	blessing_id = ids[await choice.ask("Run %d" % progress.run_count(), subtitle, options)]
+
+	var start_size := START_DECK
+	match blessing_id:
+		"classic":
+			pending_levels += 1
+		"glass":
+			track.player.max_hp = 60
+			track.player.hp = 60
+		"fire":
+			abilities["kindling"] = 1
+		"speed":
+			abilities["quick"] = 2
+		"big_deck":
+			start_size += 4
+	for card in progress.take_fresh(pool, start_size):
+		deck.append(_make_card(card))
+
+	# Show this run's words once before the fight, so it's a little lesson too.
+	var lines := deck.map(func(c: Dictionary) -> String: return "%s  =  %s" % [c.word, c.translation])
+	await choice.ask("Your words", "%s run. These are your cards:" % GameData.BLESSINGS[blessing_id].name,
+		[{"title": "Let's go", "body": "\n".join(PackedStringArray(lines)), "color": GameData.BLESSINGS[blessing_id].color}])
+	await _pick_starting_weapon()
+	if OS.get_cmdline_user_args().has("--fusion-test"):
+		# Testing aid: start with a fusion ready.
+		weapons.owned = {"sky_lightning": 3, "chain_bolt": 3}
+		pending_levels += 1
+	if pending_levels > 0:
+		await _level_up_picks("A free skill to start")
+	_start_wave()
+	_next_card()
 
 
-## The translation choices for a card: the right one plus others from the deck.
-func build_options(card: Dictionary) -> Array[String]:
-	var answer: String = card.get("translation", "")
-	var others: Array[String] = []
-	for other in cards:
-		var text: String = other.get("translation", "")
-		if text != answer and not text.is_empty() and not others.has(text):
-			others.append(text)
-	others.shuffle()
-	var options: Array[String] = [answer]
-	options.append_array(others.slice(0, OPTION_COUNT - 1))
-	options.shuffle()
-	return options
+func _pick_starting_weapon() -> void:
+	var ids: Array = GameData.WEAPONS.keys()
+	ids.shuffle()
+	ids = ids.slice(0, 3)
+	var options := ids.map(func(id: String) -> Dictionary:
+		return {"title": GameData.WEAPONS[id].name, "body": GameData.weapon_text(id, 1),
+			"color": GameData.WEAPONS[id].color, "tag": "WEAPON"})
+	var id: String = ids[await choice.ask("Pick a weapon", "It fires on its own while you answer", options)]
+	weapons.add_or_upgrade(id)
+	_update_hud()
 
 
-## Draws a card from the pile into an empty hand slot.
-func _deal(slot: int) -> void:
+## A copy of a CSV card for this run, with a random type.
+func _make_card(source: Dictionary) -> Dictionary:
+	var card := source.duplicate()
+	card["type"] = GameData.random_card_type("fire" if blessing_id == "fire" else "")
+	return card
+
+
+func _start_wave() -> void:
+	track.spawn_wave(wave, 1 if blessing_id == "speed" else 0)
+	if abilities.has("iron"):
+		track.player.add_shield(int(GameData.ability_value("iron", abilities.iron)))
+	if wave % GameData.BOSS_EVERY == 0:
+		_announce("BOSS WAVE", Color(1, 0.4, 0.3))
+	else:
+		_announce("Wave %d" % wave, Color.WHITE)
+	_update_hud()
+
+
+func _next_card() -> void:
 	if draw_pile.is_empty():
-		_refill_pile()
-	if draw_pile.is_empty():
+		draw_pile = deck.duplicate()
+		draw_pile.shuffle()
+	var card: Dictionary = draw_pile.pop_back()
+	question = _make_question(card)
+	active = SwipeCard.new().setup(card, question)
+	active.swiped.connect(_answer)
+	_card_layer.add_child(active)
+	var home := _card_home()
+	active.set_home(home)
+	active.position = home + Vector2(0, 60)
+	active.modulate.a = 0.0
+	var t := active.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.set_parallel(true)
+	t.tween_property(active, "position", home, 0.25)
+	t.tween_property(active, "modulate:a", 1.0, 0.15)
+	for i in 2:
+		_buttons[i].text = question.options[i]
+		_buttons[i].modulate = Color.WHITE
+		_buttons[i].disabled = false
+	_feedback_label.text = ""
+	_update_ghosts()
+	_update_hud()
+	active.locked = false
+	resolving = false
+	asked_at = Time.get_ticks_msec() / 1000.0
+	if autoplay:
+		var side: int = question.answer_side if randf() < 0.85 else -question.answer_side
+		get_tree().create_timer(0.9).timeout.connect(_answer.bind(side))
+
+
+## `side` is -1 for the left answer and 1 for the right one.
+func _answer(side: int) -> void:
+	if resolving or active == null:
 		return
-	var card := CardView.new().setup(deck[draw_pile.pop_back()])
-	card.dropped.connect(_on_card_dropped)
-	hand_node.add_child(card)
-	hand[slot] = card
-	var to := slot_position(slot)
-	card.position = Vector2(to.x, get_viewport_rect().size.y + 20)
-	_move_card(card, to)
-
-
-func _on_card_dropped(card: CardView) -> void:
-	var slot := hand.find(card)
-	var home := slot_position(slot)
-	if card.position.y > home.y - PLAY_DISTANCE:
-		_move_card(card, home)
-		return
-	played = card
-	_set_busy(true)
-	quiz.ask(card.data.get("word", ""), card.data.get("translation", ""), build_options(card.data))
-
-
-## A right answer raises the player's attack and performs the card's attack.
-## Either way the card is used up for this turn.
-func _on_quiz_finished(correct: bool) -> void:
-	var card := played
-	var fade := card.create_tween()
-	fade.tween_property(card, "modulate:a", 0.0, 0.2)
-	fade.tween_callback(card.queue_free)
-	hand[hand.find(card)] = null
-	played = null
-	plays_this_turn += 1
+	resolving = true
+	var correct: bool = side == question.answer_side
+	var fast := Time.get_ticks_msec() / 1000.0 - asked_at <= QUICK_TIME
+	var card := active.data
+	active.fly_out(side, correct)
+	active = null
+	var right_button := _buttons[0 if question.answer_side == -1 else 1]
+	var picked_button := _buttons[0 if side == -1 else 1]
+	for button in _buttons:
+		button.disabled = true
+		button.modulate = Color(1, 1, 1, 0.4)
+	right_button.modulate = Color(0.5, 1.0, 0.55)
+	if not correct:
+		picked_button.modulate = Color(1.0, 0.45, 0.45)
+	progress.record(card.word, correct)
+	progress.save()
 
 	if correct:
-		correct_count += 1
-		attack_damage += card.attack_value()
-		var type: String = card.data.type
-		stack_count = stack_count + 1 if type == stack_type else 1
-		stack_type = type
-		_update_status()
-		await _perform_attack(type, stack_count)
-		# Give the last enemy hit time to fall over.
-		await get_tree().create_timer(0.6).timeout
+		right_total += 1
+		await _play_card(card, fast)
 	else:
-		wrong_count += 1
-		stack_type = ""
-		stack_count = 0
+		wrong_total += 1
+		await _miss(card)
 
-	if track.enemies.is_empty():
-		await _end_round()
-		_start_turn()
-	elif turn_is_over():
-		_update_status("Enemy turn")
-		await track.enemy_turn()
-		if track.player.is_alive():
-			_start_turn()
+	await weapons.after_card(correct, card)
+	if not track.living().is_empty():
+		await get_tree().create_timer(0.2).timeout
+		var ticks := 2 if not correct and blessing_id != "big_deck" else 1
+		await track.enemy_phase(ticks)
+	if not track.player.is_alive() and relics.has("phoenix") and not phoenix_used:
+		phoenix_used = true
+		await get_tree().create_timer(0.5).timeout
+		track.player.hp = track.player.max_hp
+		track.player.modulate = Color.WHITE
+		track.player.queue_redraw()
+		track.fx.ring(track.player.center(), Color(1, 0.6, 0.2), 120)
+		_announce("PHOENIX REBIRTH", Color(1, 0.6, 0.2))
+	if not track.player.is_alive():
+		await _game_over()
+		return
+	await get_tree().create_timer(0.25).timeout
+	if pending_levels > 0:
+		await _level_up_picks()
+	if track.living().is_empty():
+		await _wave_clear()
+	_next_card()
+
+
+# --- Cards ----------------------------------------------------------------
+
+func _play_card(card: Dictionary, fast: bool) -> void:
+	streak += 1
+	best_streak = maxi(best_streak, streak)
+	chain = chain + 1 if card.type == last_type else 1
+	last_type = card.type
+
+	var mult := card_scale(card)
+	var streak_step := STREAK_STEP + GameData.ability_value("streak", abilities.get("streak", 0)) / 100.0
+	mult *= 1.0 + (streak_for_bonus() - 1) * streak_step
+	var shouts: Array[String] = []
+	if chain >= 2:
+		mult *= 1.0 + (chain - 1) * (CHAIN_STEP + GameData.ability_value("chain", abilities.get("chain", 0)) / 100.0)
+		shouts.append("%s CHAIN x%d" % [GameData.CARD_TYPES[card.type].name, chain])
+	if fast and abilities.has("quick"):
+		mult *= 1.0 + GameData.ability_value("quick", abilities.quick) / 100.0
+		shouts.append("QUICK!")
+	if charged > 1.0 and card.type != "charge":
+		mult *= charged
+		shouts.append("CHARGED x%.1f" % charged)
+		charged = 1.0
+	mult *= damage_bonus()
+	if not shouts.is_empty():
+		_announce("  ".join(PackedStringArray(shouts)), GameData.CARD_TYPES[card.type].color.lightened(0.3))
+	_update_hud()
+
+	await _perform(card, mult)
+	if relics.has("twin_souls") and not track.living().is_empty():
+		await get_tree().create_timer(0.15).timeout
+		await _perform(card, mult)
+	if abilities.has("echo") and randf() * 100.0 < GameData.ability_value("echo", abilities.echo) and not track.living().is_empty():
+		await get_tree().create_timer(0.2).timeout
+		_announce("ECHO!", Color(0.85, 0.85, 1))
+		await _perform(card, mult)
+	if abilities.has("thunder"):
+		thunder_count += 1
+		if thunder_count % 4 == 0 and not track.living().is_empty():
+			await get_tree().create_timer(0.15).timeout
+			_announce("THUNDER!", Color(1, 0.95, 0.4))
+			track.lightning(roundi(atk * GameData.ability_value("thunder", abilities.thunder) / 100.0 * damage_bonus()))
+	await get_tree().create_timer(0.3).timeout
+
+
+## What a card does. `mult` already includes streak, chain and bonuses.
+func _perform(card: Dictionary, mult: float) -> void:
+	var damage := atk * mult
+	match card.type:
+		"strike":
+			_hit(track.front_enemy(), damage, true)
+		"sweep":
+			track._lunge_player()
+			for enemy in track.living():
+				_hit(enemy, damage * 0.5)
+		"flurry":
+			for i in 3:
+				_hit(track.front_enemy(), damage * 0.45)
+				await get_tree().create_timer(0.12).timeout
+		"fire":
+			var target := track.front_enemy()
+			_hit(target, damage * 0.7)
+			if target != null and target.is_alive():
+				target.ignite(maxi(2, roundi(damage * 0.3)), 3)
+		"guard":
+			track.player.add_shield(roundi(damage * 0.8))
+			_hit(track.front_enemy(), damage * 0.3)
+		"heal":
+			track.player.heal(roundi(track.player.max_hp * 0.12 * card_scale(card)))
+		"charge":
+			charged = 2.0 * card_scale(card)
+			_announce("Next card x%.1f" % charged, GameData.CARD_TYPES.charge.color)
+	_update_hud()
+
+
+## One hit on one enemy, with crits, life steal and kindling.
+func _hit(target, damage: float, big := false) -> void:
+	# Weapons can aim at an enemy that was freed during their animation.
+	if target == null or not is_instance_valid(target) or not target.is_alive():
+		return
+	var enemy: Fighter = target
+	track._lunge_player()
+	var color := Color(1, 0.85, 0.2)
+	var crit_chance := GameData.ability_value("crit", abilities.get("crit", 0))
+	if relics.has("glass_dice"):
+		crit_chance += 25.0
+	if randf() * 100.0 < crit_chance:
+		damage *= 4.0 if relics.has("glass_dice") else 2.0
+		color = Color(1, 0.35, 0.65)
+		big = true
+	var lost := enemy.take_damage(maxi(1, roundi(damage)), color, big)
+	if abilities.has("vampire") and lost > 0:
+		track.player.heal(roundi(lost * GameData.ability_value("vampire", abilities.vampire) / 100.0))
+	if abilities.has("kindling") and enemy.is_alive() and randf() * 100.0 < GameData.ability_value("kindling", abilities.kindling):
+		enemy.ignite(maxi(2, roundi(atk * 0.4)), 3)
+
+
+func streak_for_bonus() -> int:
+	return streak if relics.has("endless") else mini(streak, STREAK_CAP)
+
+
+## How strong a card is on its own: +50% per level above 1, times its multiplier.
+func card_scale(card: Dictionary) -> float:
+	return (1.0 + 0.5 * (card.power - 1)) * card.multiplier
+
+
+func damage_bonus() -> float:
+	var bonus := 1.0 + GameData.ability_value("sharp", abilities.get("sharp", 0)) / 100.0
+	if blessing_id == "sentence":
+		bonus += 0.3
+	elif blessing_id == "glass":
+		bonus += 0.6
+	if relics.has("berserker"):
+		bonus += 1.5 * (1.0 - float(track.player.hp) / float(track.player.max_hp))
+	return bonus
+
+
+func _miss(card: Dictionary) -> void:
+	streak = streak / 2 if relics.has("endless") else 0
+	chain = 0
+	last_type = ""
+	charged = 1.0
+	if not missed.has(card.word):
+		missed.append(card.word)
+	_feedback_label.text = "%s  =  %s" % [card.word, card.translation]
+	_update_hud()
+	if abilities.has("second_wind") and card.type not in ["heal", "charge"]:
+		await _perform(card, card_scale(card) * GameData.ability_value("second_wind", abilities.second_wind) / 100.0 * damage_bonus())
+	# A missed word comes back soon so you can get it right.
+	draw_pile.insert(maxi(0, draw_pile.size() - 2), card)
+	await get_tree().create_timer(1.1).timeout
+
+
+# --- Questions ------------------------------------------------------------
+
+## Builds a two answer question for a card. The style depends on the run's
+## blessing: meaning (German to English), reverse (English to German) or
+## gap (fill the blank in the example sentence).
+func _make_question(card: Dictionary) -> Dictionary:
+	var modes: Dictionary = GameData.BLESSINGS[blessing_id].modes.duplicate()
+	var gap := _gap_sentence(card)
+	if gap.is_empty():
+		modes.erase("gap")
+	var other := _distractor(card)
+	var q := {}
+	match GameData.weighted_pick(modes):
+		"reverse":
+			q = {"prompt": "Say it in German", "text": card.translation, "right": card.word, "wrong": other.word}
+		"gap":
+			q = {"prompt": "Fill the gap", "text": gap, "right": bare(card.word), "wrong": bare(other.word)}
+		_:
+			q = {"prompt": "What does it mean?", "text": card.word, "right": card.translation, "wrong": other.translation}
+	q["answer_side"] = [-1, 1].pick_random()
+	q["options"] = [q.right, q.wrong] if q.answer_side == -1 else [q.wrong, q.right]
+	return q
+
+
+## A wrong answer that looks like the right one: same kind of word if possible.
+func _distractor(card: Dictionary) -> Dictionary:
+	var kind := word_kind(card)
+	var same: Array[Dictionary] = []
+	var any: Array[Dictionary] = []
+	for other in all_cards:
+		if other.word == card.word or other.translation == card.translation:
+			continue
+		any.append(other)
+		if word_kind(other) == kind:
+			same.append(other)
+	return same.pick_random() if not same.is_empty() and randf() < 0.75 else any.pick_random()
+
+
+static func word_kind(card: Dictionary) -> String:
+	if card.translation.begins_with("to "):
+		return "verb"
+	if bare(card.word) != card.word:
+		return "noun"
+	return "other"
+
+
+static func bare(word: String) -> String:
+	for article in ARTICLES:
+		if word.begins_with(article):
+			return word.substr(article.length())
+	return word
+
+
+## The card's example sentence with its word blanked out, or "" if the word
+## doesn't appear as written (verbs are often conjugated).
+func _gap_sentence(card: Dictionary) -> String:
+	var example: String = card.get("example", "")
+	var target := bare(card.word).to_lower()
+	var parts := example.split(" ")
+	for i in parts.size():
+		var core := parts[i].rstrip(",.!?;:'\"").lstrip("\"'")
+		if core.to_lower() == target:
+			parts[i] = parts[i].replace(core, "_____")
+			return " ".join(parts)
+	return ""
+
+
+# --- Leveling and rewards -------------------------------------------------
+
+func _on_enemy_killed(enemy: Fighter) -> void:
+	var gain := (6.0 + 2.0 * wave) * (3.0 if enemy.is_boss else 1.0)
+	var bonus := 1.0 + GameData.ability_value("brain", abilities.get("brain", 0)) / 100.0
+	if blessing_id == "reverse":
+		bonus += 0.4
+	xp += roundi(gain * bonus)
+	if relics.has("chain_reaction"):
+		_explode.call_deferred(enemy.center(), roundi(enemy.max_hp * 0.5))
+	while xp >= xp_needed():
+		xp -= xp_needed()
+		level += 1
+		atk += ATK_PER_LEVEL
+		pending_levels += 1
+		_announce("LEVEL UP!", Color(0.6, 0.9, 1))
+	_update_hud()
+
+
+func _explode(at: Vector2, damage: int) -> void:
+	track.fx.ring(at, Color(1, 0.55, 0.1), 110)
+	for other in track.living():
+		other.take_damage(damage, Color(1, 0.55, 0.1))
+
+
+func _on_player_hit(enemy: Fighter, amount: int) -> void:
+	if abilities.has("thorns") and enemy.is_alive():
+		enemy.take_damage(maxi(1, roundi(amount * GameData.ability_value("thorns", abilities.thorns) / 100.0)), Color(0.6, 1, 0.5))
+
+
+func xp_needed() -> int:
+	return 15 + 10 * (level - 1)
+
+
+func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void:
+	while pending_levels > 0:
+		pending_levels -= 1
+		var offers := _level_offers(4 if relics.has("lucky") else 3)
+		if offers.is_empty():
+			atk += 3
+			continue
+		var options := offers.map(_offer_option)
+		var offer: Dictionary = offers[await choice.ask("Level %d!" % level, subtitle, options)]
+		match offer.kind:
+			"fusion":
+				weapons.fuse(offer.id)
+				track.fx.flash(GameData.FUSIONS[offer.id].color)
+				_announce("FUSION!", GameData.FUSIONS[offer.id].color)
+			"weapon":
+				weapons.add_or_upgrade(offer.id)
+			_:
+				abilities[offer.id] = abilities.get(offer.id, 0) + 1
+				if offer.id == "vitality":
+					var gain := int(GameData.ability_value("vitality", abilities[offer.id]))
+					track.player.max_hp += gain
+					track.player.heal(gain)
+		_update_hud()
+
+
+## What a level up can offer: a ready fusion first, then a mix of weapons
+## (new or upgrades) and skills. Each entry: {kind, id}.
+func _level_offers(count: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in weapons.fusions_ready():
+		result.append({"kind": "fusion", "id": id})
+	result = result.slice(0, 1)
+	var weapon_offers: Array[Dictionary] = []
+	for id in GameData.WEAPONS:
+		var lv := weapons.level_of(id)
+		if lv > 0 and lv < GameData.MAX_WEAPON_LEVEL:
+			weapon_offers.append({"kind": "weapon", "id": id})
+		elif lv == 0 and weapons.can_add() and not _fused_away(id):
+			weapon_offers.append({"kind": "weapon", "id": id})
+	var skill_offers: Array[Dictionary] = []
+	for id in GameData.ABILITIES:
+		if abilities.get(id, 0) < GameData.MAX_ABILITY_LEVEL:
+			skill_offers.append({"kind": "ability", "id": id})
+	weapon_offers.shuffle()
+	# Weapons that can fuse with one you own go last, so they are offered first.
+	weapon_offers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(_partner_of(a.id) != "") < int(_partner_of(b.id) != ""))
+	skill_offers.shuffle()
+	# Alternate so there is always a weapon and a skill to choose from.
+	while result.size() < count and not (weapon_offers.is_empty() and skill_offers.is_empty()):
+		var take_weapon := result.size() % 2 == 0
+		if take_weapon and not weapon_offers.is_empty() or skill_offers.is_empty():
+			result.append(weapon_offers.pop_back())
+		else:
+			result.append(skill_offers.pop_back())
+	return result
+
+
+## The owned weapon that `id` fuses with, or "".
+func _partner_of(id: String) -> String:
+	for fusion in GameData.FUSIONS:
+		var parts: Array = GameData.FUSIONS[fusion].parts
+		if id in parts:
+			var other: String = parts[1] if parts[0] == id else parts[0]
+			if weapons.level_of(other) > 0:
+				return other
+	return ""
+
+
+## The fusion a base weapon belongs to.
+static func fusion_of(id: String) -> String:
+	for fusion in GameData.FUSIONS:
+		if id in GameData.FUSIONS[fusion].parts:
+			return fusion
+	return ""
+
+
+## True if a weapon was used up in a fusion you own.
+func _fused_away(id: String) -> bool:
+	for fusion in weapons.owned:
+		if GameData.FUSIONS.has(fusion) and id in GameData.FUSIONS[fusion].parts:
+			return true
+	return false
+
+
+func _offer_option(offer: Dictionary) -> Dictionary:
+	match offer.kind:
+		"fusion":
+			var f: Dictionary = GameData.FUSIONS[offer.id]
+			var parts: Array = f.parts.map(func(p: String) -> String: return GameData.WEAPONS[p].name)
+			return {"title": f.name, "tag": "FUSION", "color": f.color, "big": true,
+				"body": "%s + %s\n%s" % [parts[0], parts[1], f.desc]}
+		"weapon":
+			var w: Dictionary = GameData.WEAPONS[offer.id]
+			var next := weapons.level_of(offer.id) + 1
+			var fusion: Dictionary = GameData.FUSIONS[fusion_of(offer.id)]
+			var partner: String = fusion.parts[1] if fusion.parts[0] == offer.id else fusion.parts[0]
+			var body := GameData.weapon_text(offer.id, next)
+			body += "\nFuses with %s into %s (both Lv 3)" % [GameData.WEAPONS[partner].name, fusion.name]
+			return {"title": w.name, "color": w.color, "body": body,
+				"tag": "NEW WEAPON" if next == 1 else "WEAPON Lv %d > %d" % [next - 1, next]}
+		_:
+			var a: Dictionary = GameData.ABILITIES[offer.id]
+			var next: int = abilities.get(offer.id, 0) + 1
+			return {"title": a.name, "body": GameData.ability_text(offer.id, next), "color": a.color,
+				"tag": "NEW SKILL" if next == 1 else "SKILL Lv %d > %d" % [next - 1, next]}
+
+
+## After a boss: pick one wild relic that changes the rest of the run.
+func _relic_pick() -> void:
+	var ids: Array = GameData.RELICS.keys().filter(func(id: String) -> bool: return not relics.has(id))
+	if ids.is_empty():
+		return
+	ids.shuffle()
+	ids = ids.slice(0, 3)
+	var options := ids.map(func(id: String) -> Dictionary:
+		var r: Dictionary = GameData.RELICS[id]
+		return {"title": r.name, "body": r.desc, "color": r.color, "tag": "RELIC", "big": true})
+	var id: String = ids[await choice.ask("Boss defeated!", "Choose a relic. It changes the rest of your run.", options)]
+	relics.append(id)
+	match id:
+		"twin_souls":
+			track.hp_mult = 1.5
+		"overclock":
+			weapons.overclock = true
+		"time_warp":
+			track.slow = 1
+		"golden":
+			for card in deck:
+				card.power += 1
+	_update_hud()
+
+
+## A wave is beaten: heal a little, pick a new card, and the next wave comes.
+func _wave_clear() -> void:
+	await get_tree().create_timer(0.5).timeout
+	track.player.heal(roundi(track.player.max_hp * WAVE_HEAL))
+	if wave % GameData.BOSS_EVERY == 0:
+		await _relic_pick()
+	var offers: Array[Dictionary] = []
+	for source in progress.take_fresh(pool, 2):
+		var card := _make_card(source)
+		# Now and then a new card shows up stronger.
+		if randf() < 0.2 + wave * 0.02:
+			card.power += 1
+		offers.append(card)
+	var options: Array = offers.map(func(c: Dictionary) -> Dictionary:
+		var type: Dictionary = GameData.CARD_TYPES[c.type]
+		return {"title": c.word, "big": true, "tag": "NEW  %s  %s" % [type.name, SwipeCard.power_text(c)],
+			"body": "means \"%s\"\n%s" % [c.translation, type.info], "color": type.color})
+	var upgrade: Dictionary = deck.pick_random()
+	options.append({"title": "Upgrade %s" % upgrade.word, "tag": "Lv %d > %d" % [upgrade.power, upgrade.power + 1],
+		"body": "Your %s card gets 50%% stronger" % GameData.CARD_TYPES[upgrade.type].name,
+		"color": Color(0.95, 0.8, 0.3)})
+	var picked: int = await choice.ask("Wave %d cleared!" % wave, "Choose a card for your deck", options)
+	if picked < offers.size():
+		deck.append(offers[picked])
+		draw_pile.insert(0, offers[picked])
 	else:
-		_set_busy(false)
-		_update_status()
-
-
-## The turn ends when the hand is empty, or once the player has played
-## their cards for the turn and the last card did not continue a combo.
-func turn_is_over() -> bool:
-	if hand.all(func(c: CardView) -> bool: return c == null):
-		return true
-	return plays_this_turn >= TURN_CARDS and stack_count < 2
-
-
-## Starts the player's turn with a full hand and no combo.
-func _start_turn() -> void:
-	plays_this_turn = 0
-	stack_type = ""
-	stack_count = 0
-	for slot in HAND_SIZE:
-		if hand[slot] == null:
-			_deal(slot)
-	_set_busy(false)
-	_update_status()
-
-
-## Damage of one hit for an attack type at a given stack size.
-## A stack of n same-type cards multiplies each hit by n.
-func hit_damage(type: String, stack: int) -> int:
-	var attack: Dictionary = CardView.ATTACKS[type]
-	return max(1, roundi(attack_damage * attack.percent * stack))
-
-
-## How many hits an attack type does at a given stack size.
-## A stack of n same-type cards adds up the hits of all n cards.
-func hit_count(type: String, stack: int) -> int:
-	return CardView.ATTACKS[type].hits * stack
-
-
-func _perform_attack(type: String, stack: int) -> void:
-	var damage := hit_damage(type, stack)
-	for i in hit_count(type, stack):
-		if CardView.ATTACKS[type].all:
-			total_damage += damage * track.attack_all(damage)
-		elif track.attack(damage):
-			total_damage += damage
-		_update_status()
-		await get_tree().create_timer(STRIKE_DELAY).timeout
-
-
-## Beating every enemy ends the round: new cards join the deck and a
-## harder group of enemies appears.
-func _end_round() -> void:
-	var gained := _gain_cards(CARDS_PER_ROUND)
-	var text := "Round %d complete!" % round_number
-	if not gained.is_empty():
-		text += "\nNew cards for your deck"
-	reward.show_cards(text, gained)
-	await reward.closed
-	round_number += 1
-	track.spawn_round(round_number)
+		upgrade.power += 1
+	# Words you passed on go back in the pool for later.
+	for i in offers.size():
+		if i != picked:
+			pool.append(all_cards.filter(func(c: Dictionary) -> bool: return c.word == offers[i].word)[0])
+	wave += 1
+	_start_wave()
 
 
 func _game_over() -> void:
-	_update_status("Defeated")
-	reward.show_cards("You were defeated\nin round %d" % round_number, [], "Try again")
-	await reward.closed
+	var is_best := progress.finish_run(wave)
+	var answered := right_total + wrong_total
+	var lines: Array[String] = [
+		"Reached wave %d%s" % [wave, "  (new best!)" if is_best else "  (best %d)" % progress.best_wave()],
+		"Right answers: %d / %d" % [right_total, answered],
+		"Best streak: %d   Level: %d" % [best_streak, level],
+	]
+	if not missed.is_empty():
+		var review := missed.slice(0, 6).map(func(w: String) -> String:
+			return "%s = %s" % [w, all_cards.filter(func(c: Dictionary) -> bool: return c.word == w)[0].translation])
+		lines.append("\nWords to review:\n" + "\n".join(PackedStringArray(review)))
+	await choice.ask("Defeated", "", [{"title": "New run", "body": "\n".join(PackedStringArray(lines)), "color": Color(0.86, 0.26, 0.2)}])
 	get_tree().reload_current_scene()
 
 
-## Moves up to `count` cards from the pool into the player's deck, each with
-## a random attack type, and shuffles them into the draw pile.
-func _gain_cards(count: int) -> Array[Dictionary]:
-	var gained: Array[Dictionary] = []
-	while gained.size() < count and not pool.is_empty():
-		var card: Dictionary = pool.pop_back().duplicate()
-		card["type"] = CardView.ATTACKS.keys().pick_random()
-		deck.append(card)
-		draw_pile.append(deck.size() - 1)
-		gained.append(card)
-	draw_pile.shuffle()
-	return gained
+# --- UI -------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_left"):
+		_answer(-1)
+	elif event.is_action_pressed("ui_right"):
+		_answer(1)
 
 
-func _set_busy(value: bool) -> void:
-	busy = value
-	for card in hand:
-		if card != null:
-			card.locked = value
+func _build_ui() -> void:
+	_wave_label = SwipeCard.label("", 30, Color.WHITE)
+	ui.add_child(_wave_label)
+	_level_label = SwipeCard.label("", 24, Color(0.7, 0.9, 1))
+	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.add_child(_level_label)
+	_atk_label = SwipeCard.label("", 24, Color(1, 0.75, 0.6))
+	_atk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ui.add_child(_atk_label)
+
+	_xp_bar = ProgressBar.new()
+	_xp_bar.show_percentage = false
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.45)
+	bg.set_corner_radius_all(6)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.35, 0.75, 1)
+	fill.set_corner_radius_all(6)
+	_xp_bar.add_theme_stylebox_override("background", bg)
+	_xp_bar.add_theme_stylebox_override("fill", fill)
+	ui.add_child(_xp_bar)
+
+	_skills = HFlowContainer.new()
+	_skills.add_theme_constant_override("h_separation", 8)
+	_skills.add_theme_constant_override("v_separation", 8)
+	_skills.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(_skills)
+
+	_streak_label = SwipeCard.label("", 30, Color.WHITE)
+	_streak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.add_child(_streak_label)
+	_feedback_label = SwipeCard.label("", 28, Color(1, 0.6, 0.55))
+	_feedback_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.add_child(_feedback_label)
+
+	_card_layer = Control.new()
+	_card_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(_card_layer)
+
+	var colors := [Color(0.22, 0.42, 0.75), Color(0.85, 0.48, 0.15)]
+	for i in 2:
+		var button := Button.new()
+		button.focus_mode = Control.FOCUS_NONE
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.add_theme_font_size_override("font_size", 30)
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = colors[i].darkened(0.25 if state == "pressed" else 0.0)
+			style.set_corner_radius_all(20)
+			style.set_content_margin_all(12)
+			style.shadow_color = Color(0, 0, 0, 0.35)
+			style.shadow_size = 6
+			button.add_theme_stylebox_override(state, style)
+		button.add_theme_color_override("font_disabled_color", Color.WHITE)
+		button.pressed.connect(func() -> void: _answer(-1 if i == 0 else 1))
+		ui.add_child(button)
+		_buttons.append(button)
+
+	_footer = SwipeCard.label("", 20, Color(1, 1, 1, 0.5))
+	_footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.add_child(_footer)
+	# Keep the pick panel above everything else.
+	ui.move_child(choice, -1)
 
 
-func _move_card(card: CardView, to: Vector2) -> void:
-	card.locked = true
-	var tween := card.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.tween_property(card, "position", to, 0.2)
-	tween.tween_callback(func() -> void: card.locked = busy)
+func _card_home() -> Vector2:
+	var screen := get_viewport_rect().size
+	return Vector2((screen.x - SwipeCard.CARD_SIZE.x) / 2, screen.y - 640)
 
 
-func _layout_hand() -> void:
-	for slot in hand.size():
-		if hand[slot] != null and hand[slot] != played:
-			hand[slot].position = slot_position(slot)
-	hint_label.position.y = slot_position(0).y - 48
-	hint_label.size.x = get_viewport_rect().size.x
+func _layout() -> void:
+	var screen := get_viewport_rect().size
+	var margin := 24.0
+	_wave_label.position = Vector2(margin, 18)
+	_level_label.position = Vector2(0, 22)
+	_level_label.size = Vector2(screen.x, 30)
+	_atk_label.position = Vector2(screen.x - 220 - margin, 22)
+	_atk_label.size = Vector2(220, 30)
+	_xp_bar.position = Vector2(margin, 64)
+	_xp_bar.size = Vector2(screen.x - margin * 2, 14)
+	_skills.position = Vector2(margin, 92)
+	_skills.size = Vector2(screen.x - margin * 2, 80)
+	var home := _card_home()
+	_streak_label.position = Vector2(0, home.y - 92)
+	_streak_label.size = Vector2(screen.x, 40)
+	_feedback_label.position = Vector2(0, home.y - 52)
+	_feedback_label.size = Vector2(screen.x, 40)
+	var button_w := (screen.x - margin * 3) / 2
+	for i in 2:
+		_buttons[i].position = Vector2(margin + i * (button_w + margin), screen.y - 240)
+		_buttons[i].size = Vector2(button_w, 124)
+	_footer.position = Vector2(0, screen.y - 90)
+	_footer.size = Vector2(screen.x, 30)
+	if active != null:
+		active.set_home(home)
+	_update_ghosts()
 
 
-## Fills the pile with every card that is not already in the hand.
-func _refill_pile() -> void:
-	var held := hand.filter(func(c: CardView) -> bool: return c != null).map(func(c: CardView) -> String: return c.data.word)
-	draw_pile.clear()
-	for i in deck.size():
-		if not held.has(deck[i].word):
-			draw_pile.append(i)
-	draw_pile.shuffle()
+## The next two cards peek out from under the active one.
+func _update_ghosts() -> void:
+	for ghost in _ghosts:
+		ghost.queue_free()
+	_ghosts.clear()
+	var home := _card_home()
+	for i in 2:
+		var index := draw_pile.size() - 1 - i
+		var color := Color(0.4, 0.4, 0.45)
+		if index >= 0:
+			color = GameData.CARD_TYPES[draw_pile[index].type].color
+		var ghost := SwipeCard.make_panel(color, Color(0.98, 0.95, 0.88).darkened(0.15 + 0.15 * i))
+		ghost.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		var shrink := 24.0 * (i + 1)
+		ghost.position = home + Vector2(shrink, 22.0 * (i + 1))
+		ghost.size = SwipeCard.CARD_SIZE - Vector2(shrink * 2, 0)
+		if i == 0 and index >= 0:
+			# While no card is up, the next one shows what it will do.
+			var hint := SwipeCard.label("Next: %s" % GameData.CARD_TYPES[draw_pile[index].type].name, 26, color.darkened(0.2))
+			hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+			hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+			hint.grow_vertical = Control.GROW_DIRECTION_BOTH
+			ghost.add_child(hint)
+		_card_layer.add_child(ghost)
+		_card_layer.move_child(ghost, 0)
+		_ghosts.append(ghost)
+
+
+func _update_hud() -> void:
+	_wave_label.text = "Wave %d" % wave
+	_level_label.text = "Lv %d" % level
+	_atk_label.text = "ATK %d" % atk
+	_xp_bar.max_value = xp_needed()
+	_xp_bar.value = xp
+	for chip in _skills.get_children():
+		chip.queue_free()
+	if weapons != null:
+		for id in weapons.owned:
+			_add_chip(weapons.chip_text(id), GameData.weapon_info(id).color, true)
+	for id in relics:
+		_add_chip(GameData.RELICS[id].name, GameData.RELICS[id].color, true)
+	for id in abilities:
+		_add_chip("%s %d" % [GameData.ABILITIES[id].name, abilities[id]], GameData.ABILITIES[id].color, false)
+	_update_streak()
+
+
+func _add_chip(text: String, color: Color, solid: bool) -> void:
+	var chip := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(color.darkened(0.55), 0.9) if solid else Color(0, 0, 0, 0.4)
+	style.border_color = color
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	chip.add_theme_stylebox_override("panel", style)
+	chip.add_child(SwipeCard.label(text, 15, color.lightened(0.3)))
+	_skills.add_child(chip)
+
+
+func _update_streak() -> void:
+	if streak >= 2:
+		var step := STREAK_STEP + GameData.ability_value("streak", abilities.get("streak", 0)) / 100.0
+		_streak_label.text = "Streak %d   x%.1f" % [streak, 1.0 + (streak_for_bonus() - 1) * step]
+		_streak_label.add_theme_color_override("font_color", Color(1, 0.75, 0.3))
+	else:
+		_streak_label.text = "Swipe the card to the right answer"
+		_streak_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	var next := ""
+	if draw_pile.size() > 0:
+		next = "   Next: %s" % GameData.CARD_TYPES[draw_pile.back().type].name
+	_footer.text = "%s   Deck %d%s" % [GameData.BLESSINGS[blessing_id].name, deck.size(), next]
+
+
+func _announce(text: String, color: Color) -> void:
+	var screen := get_viewport_rect().size
+	var label := SwipeCard.label(text, 40, color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	label.add_theme_constant_override("outline_size", 8)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.size = Vector2(screen.x, 50)
+	_announcing += 1
+	label.position = Vector2(0, track.ground_y() - 230 + 48 * ((_announcing - 1) % 3))
+	label.pivot_offset = label.size / 2
+	label.scale = Vector2(0.6, 0.6)
+	ui.add_child(label)
+	ui.move_child(label, choice.get_index())
+	var t := label.create_tween()
+	t.tween_property(label, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_interval(0.6)
+	t.tween_property(label, "modulate:a", 0.0, 0.3)
+	t.tween_callback(func() -> void:
+		_announcing -= 1
+		label.queue_free())
 
 
 func _to_int(text: String, fallback: int) -> int:
 	return text.to_int() if text.is_valid_int() else fallback
-
-
-func _update_status(hint := "") -> void:
-	track.title = "Round %d" % round_number
-	track.queue_redraw()
-	status_label.text = "HP: %d / %d   |   Attack: %d   |   Deck: %d / %d" % [track.player.hp, track.player.max_hp, attack_damage, deck.size(), cards.size()]
-	if hint.is_empty():
-		if stack_count >= 2:
-			hint = "%s chain x%d! Play another %s to keep it going" % [CardView.ATTACKS[stack_type].name, stack_count, CardView.ATTACKS[stack_type].name]
-		elif plays_this_turn == 0:
-			hint = "Your turn: drag a card up to play it"
-		elif stack_count == 1:
-			hint = "One more card. Match the type to start a combo"
-		else:
-			hint = "One more card this turn"
-	hint_label.text = hint
