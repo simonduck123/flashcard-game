@@ -97,6 +97,26 @@ static func scroller(content: Control) -> ScrollContainer:
 	return s
 
 
+## A gold counter pill.
+static func gold_pill(amount: int) -> PanelContainer:
+	var p := card(Color(0, 0, 0, 0.35), GOLD, 2, 10)
+	var row := hbox(8)
+	row.add_child(coin(26))
+	row.add_child(label(str(amount), 26, GOLD))
+	p.add_child(row)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return p
+
+
+static func coin(size: float) -> Panel:
+	var c := Panel.new()
+	c.custom_minimum_size = Vector2(size, size)
+	c.add_theme_stylebox_override("panel", style(GOLD, int(size / 2), GOLD.darkened(0.3), 3, 0))
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
 ## Sound, game speed and vibration. Used by the settings screen and the
 ## pause menu, and saved straight away.
 static func settings_rows() -> VBoxContainer:

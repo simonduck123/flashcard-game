@@ -11,7 +11,11 @@ const HISTORY_SIZE := 20
 
 var player_name := "Hero"
 var skin := 0
+var gold := 0
 var deck_id := GameData.DEFAULT_DECK
+## Set when a run ends, so the menu opens on the rewards screen. Not saved.
+## {deck, wave, best, new_best, right, wrong, streak, level, gold, loot, missed}
+var last_run := {}
 ## Every piece of gear you have: {uid, id, tier}. Equipped ones too.
 var bag: Array = []
 ## slot -> uid of the equipped piece
@@ -21,7 +25,7 @@ var _next_uid := 1
 var history: Array = []
 ## deck id -> best wave reached
 var best := {}
-var totals := {"runs": 0, "right": 0, "wrong": 0, "loot": 0, "merges": 0, "bosses": 0}
+var totals := {"runs": 0, "right": 0, "wrong": 0, "loot": 0, "gold": 0, "chests": 0, "merges": 0, "bosses": 0}
 var settings := {"volume": 0.8, "vibration": true, "speed": 1.0}
 
 
@@ -35,6 +39,7 @@ func load_profile() -> void:
 	var fresh := file.load(PATH) != OK
 	player_name = file.get_value("player", "name", "Hero")
 	skin = file.get_value("player", "skin", 0)
+	gold = file.get_value("player", "gold", 0)
 	deck_id = file.get_value("player", "deck", GameData.DEFAULT_DECK)
 	if not DeckLibrary.has(deck_id):
 		deck_id = GameData.DEFAULT_DECK
@@ -66,6 +71,7 @@ func save() -> void:
 	var file := ConfigFile.new()
 	file.set_value("player", "name", player_name)
 	file.set_value("player", "skin", skin)
+	file.set_value("player", "gold", gold)
 	file.set_value("player", "deck", deck_id)
 	file.set_value("bag", "pieces", bag)
 	file.set_value("bag", "equipped", equipped)
@@ -217,7 +223,9 @@ static func run_drops(wave: int) -> int:
 
 
 ## Stores a finished run and hands out its gear. Returns the new pieces.
-func finish_run(deck: String, wave: int, right: int, wrong: int, level: int, bosses: int) -> Array:
+func finish_run(deck: String, wave: int, right: int, wrong: int, level: int, bosses: int, earned_gold := 0) -> Array:
+	gold += earned_gold
+	totals.gold += earned_gold
 	var loot := []
 	for i in run_drops(wave):
 		var drop := Equipment.roll_drop()
@@ -232,8 +240,24 @@ func finish_run(deck: String, wave: int, right: int, wrong: int, level: int, bos
 	totals.bosses += bosses
 	best[deck] = maxi(best.get(deck, 0), wave)
 	history.push_front({"deck": deck, "wave": wave, "right": right, "wrong": wrong, "level": level,
-		"loot": loot.size(), "bosses": bosses, "time": Time.get_unix_time_from_system()})
+		"loot": loot.size(), "gold": earned_gold, "bosses": bosses, "time": Time.get_unix_time_from_system()})
 	history = history.slice(0, HISTORY_SIZE)
+	save()
+	return loot
+
+
+## Buys and opens a chest. Returns the new pieces, or [] if you can't
+## afford it.
+func open_chest(chest_id: String) -> Array:
+	var chest: Dictionary = Equipment.CHESTS[chest_id]
+	if gold < chest.price:
+		return []
+	gold -= chest.price
+	totals.chests += 1
+	var loot := []
+	for drop in Equipment.roll_chest(chest_id):
+		loot.append(add_piece(drop.id, drop.tier))
+	totals.loot += loot.size()
 	save()
 	return loot
 
