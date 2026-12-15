@@ -11,9 +11,14 @@ config_version=5
 [application]
 
 config/name="Flashcard Game"
-run/main_scene="uid://icanvv0r5joe"
+run/main_scene="res://Scenes/Menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+config/version="0.4"
 config/icon="res://icon.svg"
+
+[autoload]
+
+Profile="*res://Scripts/profile.gd"
 
 [display]
 
