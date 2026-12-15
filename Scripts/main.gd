@@ -27,7 +27,7 @@ const QUICK_TIME := 2.5
 const ATK_PER_LEVEL := 2
 const WAVE_HEAL := 0.1
 const WEAPON_NOTE := "Weapons fire by themselves. ATK is the number at the top right."
-const ARTICLES := ["der ", "die ", "das ", "el ", "la ", "los ", "las "]
+const ARTICLES := ["der ", "die ", "das ", "el ", "la ", "los ", "las ", "de ", "het "]
 
 var all_cards: Array[Dictionary] = []
 var pool: Array[Dictionary] = []        # words not in the deck yet
