@@ -98,6 +98,11 @@ func _make_option(option: Dictionary, index: int) -> Control:
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.custom_minimum_size.x = 560
 	box.add_child(body)
+	if option.has("note"):
+		var note := SwipeCard.label(option.note, 18, Color(1, 1, 1, 0.5))
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.custom_minimum_size.x = 560
+		box.add_child(note)
 
 	tile.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
