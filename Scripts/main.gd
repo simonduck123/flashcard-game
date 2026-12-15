@@ -13,7 +13,7 @@ extends Node2D
 ##
 ## The deck, the hero's look and gear come from the Profile autoload, set
 ## up on the start menu. Gear adds stats, pets act every few right answers,
-## and every run pays out coins for the shop.
+## and every run drops new gear to equip or merge.
 
 const MENU_SCENE := "res://Scenes/Menu.tscn"
 const START_DECK := 8
@@ -98,7 +98,7 @@ func _ready() -> void:
 	all_cards = GameData.load_deck(Profile.deck().path)
 	track.player.display_name = Profile.player_name
 	track.player.body_color = Profile.skin_color()
-	track.player.gear = Profile.equipped
+	track.player.gear = Profile.equipped_ids()
 	_build_ui()
 	if OS.get_cmdline_user_args().has("--tough"):
 		# Testing aid: a sturdy player so autoplay reaches late waves.
@@ -756,29 +756,32 @@ func _game_over() -> void:
 	run_over = true
 	_pause_button.visible = false
 	var old_best := Profile.best_wave(deck_id)
-	var earned := _finish_run()
+	var loot := _finish_run()
 	var answered := right_total + wrong_total
 	var lines: Array[String] = [
 		"Reached wave %d%s" % [wave, "  (new best!)" if wave > old_best else "  (best %d)" % old_best],
 		"Right answers: %d / %d" % [right_total, answered],
 		"Best streak: %d   Level: %d" % [best_streak, level],
-		"Coins earned: +%d   (you have %d)" % [earned, Profile.coins],
 	]
+	lines.append("\nGear found: " + ", ".join(PackedStringArray(loot.map(func(p: Dictionary) -> String:
+		return "%s %s" % [Equipment.tier_name(p.tier), Equipment.ITEMS[p.id].name]))))
+	if Profile.merges_ready() > 0:
+		lines.append("You can merge gear on the Hero screen!")
 	if not missed.is_empty():
 		var review := missed.slice(0, 6).map(func(w: String) -> String:
 			return "%s = %s" % [w, all_cards.filter(func(c: Dictionary) -> bool: return c.word == w)[0].translation])
 		lines.append("\nWords to review:\n" + "\n".join(PackedStringArray(review)))
 	var pick := await choice.ask("Defeated", "\n".join(PackedStringArray(lines)), [
 		{"title": "Play again", "body": "Same deck, new run.", "color": UIKit.GREEN},
-		{"title": "Main menu", "body": "Spend your coins on gear or pick another deck.", "color": UIKit.BLUE}])
+		{"title": "Main menu", "body": "Equip and merge your new gear, or pick another deck.", "color": UIKit.BLUE}])
 	if pick == 0:
 		get_tree().reload_current_scene()
 	else:
 		get_tree().change_scene_to_file(MENU_SCENE)
 
 
-## Saves the run to the profile and pays out coins. Returns the coins.
-func _finish_run() -> int:
+## Saves the run to the profile and hands out gear. Returns the new pieces.
+func _finish_run() -> Array:
 	progress.finish_run(wave)
 	return Profile.finish_run(deck_id, wave, right_total, wrong_total, level, bosses_beaten)
 
@@ -871,7 +874,7 @@ func _build_pause_menu() -> void:
 	quit.pressed.connect(func() -> void:
 		if not armed[0]:
 			armed[0] = true
-			quit.text = "Tap again to quit (you keep your coins)"
+			quit.text = "Tap again to quit (you keep the gear found)"
 			return
 		run_over = true
 		_finish_run()
