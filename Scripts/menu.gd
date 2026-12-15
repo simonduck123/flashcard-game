@@ -6,8 +6,11 @@ extends Control
 ## Everything is built in code, like the rest of the game.
 
 const RUN_SCENE := "res://Scenes/Main.tscn"
-const TABS := ["home", "decks", "hero", "store", "profile", "settings"]
-const TAB_NAMES := {"home": "Play", "decks": "Decks", "hero": "Hero", "store": "Store", "profile": "Profile", "settings": "Settings"}
+## Play sits in the middle of the tab bar. Settings opens from Profile.
+const TABS := ["decks", "hero", "home", "store", "profile"]
+const TAB_NAMES := {"home": "PLAY", "decks": "Decks", "hero": "Hero", "store": "Store", "profile": "Profile"}
+const TAB_COLORS := {"home": UIKit.RED, "decks": UIKit.ORANGE, "hero": UIKit.PURPLE, "store": UIKit.GOLD,
+	"profile": UIKit.TEAL, "settings": UIKit.TEAL, "rewards": UIKit.RED}
 const DECK_VIEWS := {"mine": "My decks", "library": "Library", "import": "Import"}
 
 var _screen := "home"
@@ -38,10 +41,7 @@ func _ready() -> void:
 		start_run.call_deferred()
 		return
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = UIKit.BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	add_child(UIKit.background())
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -98,6 +98,8 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if _screen == "home":
 			get_tree().quit()
+		elif _screen == "settings":
+			show_screen("profile")
 		else:
 			show_screen("home")
 
@@ -153,23 +155,43 @@ func _build_nav() -> void:
 	for child in _nav.get_children():
 		child.queue_free()
 	_nav.visible = _screen != "rewards"
+	_nav.alignment = BoxContainer.ALIGNMENT_CENTER
+	var current := "profile" if _screen == "settings" else _screen
 	for tab in TABS:
-		var active: bool = tab == _screen
-		var b := UIKit.button(TAB_NAMES[tab], UIKit.BLUE if active else UIKit.PANEL, 19, 80)
-		UIKit.expand(b)
-		b.pressed.connect(show_screen.bind(tab))
+		var active: bool = tab == current
+		var color: Color = TAB_COLORS[tab]
+		var b: Button
+		if tab == "home":
+			# The main button: bigger than the rest and always bright red.
+			b = UIKit.button(TAB_NAMES[tab], color, 34, 112)
+			b.custom_minimum_size.x = 176
+			b.add_theme_color_override("font_outline_color", color.darkened(0.5))
+			b.add_theme_constant_override("outline_size", 8)
+		else:
+			b = UIKit.button(TAB_NAMES[tab], color if active else color.darkened(0.5).lerp(UIKit.PANEL, 0.35), 21, 80)
+			b.add_theme_color_override("font_color", Color.WHITE if active else color.lightened(0.45))
+			UIKit.expand(b)
+			b.size_flags_vertical = Control.SIZE_SHRINK_END
+		if tab == "home" and _screen == "home":
+			# Already on the home screen: the big button starts the run.
+			b.pressed.connect(start_run)
+		else:
+			b.pressed.connect(show_screen.bind(tab))
 		_nav.add_child(b)
 
 
 ## A title row with an optional back button.
-func _header(title: String, back := false) -> HBoxContainer:
+func _header(title: String, back := "") -> HBoxContainer:
+	var color: Color = TAB_COLORS.get(_screen, UIKit.BLUE)
 	var row := UIKit.hbox(14)
-	if back:
-		var b := UIKit.button("<", UIKit.PANEL_LIGHT, 32, 72)
+	if back != "":
+		var b := UIKit.button("<", color, 32, 72)
 		b.custom_minimum_size.x = 72
-		b.pressed.connect(show_screen.bind("home"))
+		b.pressed.connect(show_screen.bind(back))
 		row.add_child(b)
-	var l := UIKit.label(title, 40)
+	var l := UIKit.label(title, 44, Color.WHITE)
+	l.add_theme_color_override("font_outline_color", color.darkened(0.25))
+	l.add_theme_constant_override("outline_size", 12)
 	UIKit.expand(l)
 	row.add_child(l)
 	row.add_child(UIKit.gold_pill(Profile.gold))
@@ -181,14 +203,14 @@ func _header(title: String, back := false) -> HBoxContainer:
 func _hero_stage(height: float, char_scale: float) -> Control:
 	var stage := PanelContainer.new()
 	stage.custom_minimum_size.y = height
-	var s := UIKit.style(Color(0.2, 0.24, 0.33), 26, Color(1, 1, 1, 0.08), 2, 0)
+	var s := UIKit.style(Color(0.3, 0.55, 0.85), 26, Color(1, 1, 1, 0.25), 3, 0)
 	stage.add_theme_stylebox_override("panel", s)
 	var holder := Control.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.clip_contents = true
 	stage.add_child(holder)
 	var ground := ColorRect.new()
-	ground.color = Color(0.19, 0.27, 0.2)
+	ground.color = Color(0.3, 0.7, 0.35)
 	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(ground)
 	var fighter := Fighter.new().setup(Profile.player_name, 100, Profile.skin_color(), true)
@@ -255,9 +277,6 @@ func _build_home() -> void:
 	_content.add_child(UIKit.spacer())
 	_content.add_child(_deck_card(Profile.deck_id, true))
 
-	var play := UIKit.button("PLAY", UIKit.GREEN, 56, 140)
-	play.pressed.connect(start_run)
-	_content.add_child(play)
 
 
 func _avatar_texture() -> Texture2D:
@@ -1159,7 +1178,13 @@ func _avatar_circle(size: int, color: Color) -> Texture2D:
 # --- Profile --------------------------------------------------------------
 
 func _build_profile() -> void:
-	_header("Profile")
+	var header := _header("Profile")
+	var settings := UIKit.button("Settings", UIKit.TEAL.darkened(0.2), 22, 60)
+	settings.custom_minimum_size.x = 150
+	settings.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	settings.pressed.connect(show_screen.bind("settings"))
+	header.add_child(settings)
+	header.move_child(settings, header.get_child_count() - 2)
 	var body := UIKit.vbox(16)
 	_content.add_child(UIKit.scroller(body))
 
@@ -1221,7 +1246,7 @@ func _build_profile() -> void:
 
 
 func _section(title: String) -> Label:
-	var l := UIKit.label(title.to_upper(), 20, UIKit.TEXT_DIM)
+	var l := UIKit.label(title.to_upper(), 20, (TAB_COLORS.get(_screen, UIKit.BLUE) as Color).lightened(0.35))
 	l.custom_minimum_size.y = 36
 	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	return l
@@ -1267,7 +1292,7 @@ static func _ago(time: float) -> String:
 # --- Settings -------------------------------------------------------------
 
 func _build_settings() -> void:
-	_header("Settings")
+	_header("Settings", "profile")
 	var body := UIKit.vbox(18)
 	_content.add_child(UIKit.scroller(body))
 	body.add_child(UIKit.settings_rows())

@@ -3,14 +3,50 @@ extends RefCounted
 ## Small helpers for building the menu screens in code, so every screen
 ## shares the same rounded, chunky mobile look.
 
-const BG := Color(0.09, 0.1, 0.14)
-const PANEL := Color(0.15, 0.16, 0.21)
-const PANEL_LIGHT := Color(0.2, 0.22, 0.28)
-const TEXT_DIM := Color(1, 1, 1, 0.6)
+const BG := Color(0.1, 0.09, 0.26)
+const BG_TOP := Color(0.24, 0.16, 0.5)
+const PANEL := Color(0.2, 0.18, 0.42)
+const PANEL_LIGHT := Color(0.32, 0.29, 0.6)
+const TEXT_DIM := Color(1, 1, 1, 0.65)
 const GOLD := Color(1, 0.8, 0.25)
-const GREEN := Color(0.25, 0.75, 0.4)
-const BLUE := Color(0.25, 0.5, 0.9)
-const RED := Color(0.86, 0.26, 0.2)
+const GREEN := Color(0.2, 0.78, 0.45)
+const BLUE := Color(0.25, 0.55, 1.0)
+const RED := Color(0.95, 0.25, 0.25)
+const ORANGE := Color(1.0, 0.55, 0.15)
+const PURPLE := Color(0.68, 0.38, 1.0)
+const TEAL := Color(0.15, 0.75, 0.8)
+const PINK := Color(1.0, 0.4, 0.65)
+
+
+## The purple-to-navy backdrop behind every menu screen, with a few soft
+## coloured blobs so it doesn't look flat.
+static func background() -> Control:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gradient := Gradient.new()
+	gradient.set_color(0, BG_TOP)
+	gradient.set_color(1, BG)
+	var tex := GradientTexture2D.new()
+	tex.gradient = gradient
+	tex.fill_from = Vector2(0.5, 0)
+	tex.fill_to = Vector2(0.5, 1)
+	tex.width = 8
+	tex.height = 128
+	var rect := TextureRect.new()
+	rect.texture = tex
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(rect)
+	root.draw.connect(func() -> void:
+		var s := root.size
+		root.draw_circle(Vector2(s.x * 0.92, s.y * 0.1), 190, Color(PINK, 0.1))
+		root.draw_circle(Vector2(s.x * 0.05, s.y * 0.34), 150, Color(TEAL, 0.09))
+		root.draw_circle(Vector2(s.x * 0.85, s.y * 0.62), 230, Color(BLUE, 0.09))
+		root.draw_circle(Vector2(s.x * 0.12, s.y * 0.88), 200, Color(PURPLE, 0.12)))
+	rect.show_behind_parent = true
+	return root
 
 
 static func style(bg: Color, radius := 18, border := Color.TRANSPARENT, border_width := 0, padding := 16) -> StyleBoxFlat:
