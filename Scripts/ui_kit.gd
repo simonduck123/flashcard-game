@@ -97,20 +97,6 @@ static func scroller(content: Control) -> ScrollContainer:
 	return s
 
 
-## A "Coins 120" pill.
-static func coin_pill(amount: int) -> PanelContainer:
-	var p := card(Color(0, 0, 0, 0.35), GOLD, 2, 10)
-	var row := hbox(8)
-	var coin := Panel.new()
-	coin.custom_minimum_size = Vector2(26, 26)
-	coin.add_theme_stylebox_override("panel", style(GOLD, 13, GOLD.darkened(0.3), 3))
-	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(coin)
-	row.add_child(label(str(amount), 26, GOLD))
-	p.add_child(row)
-	return p
-
-
 ## Sound, game speed and vibration. Used by the settings screen and the
 ## pause menu, and saved straight away.
 static func settings_rows() -> VBoxContainer:

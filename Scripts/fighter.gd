@@ -33,6 +33,8 @@ var poison_turns := 0
 var gear := {}
 ## Off on the menu screens, where only the character is shown.
 var show_bars := true
+## Off for gear icons, which draw only the gear.
+var show_body := true
 
 
 func setup(p_name: String, p_hp: int, p_color: Color, p_is_player := false) -> Fighter:
@@ -119,6 +121,10 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	# Body stands on the track line at y = 0.
 	var body := Rect2(Vector2(-BODY_SIZE.x / 2, -BODY_SIZE.y), BODY_SIZE)
+	if not show_body:
+		_draw_gear_body()
+		_draw_gear_top()
+		return
 	draw_rect(body, body_color)
 	draw_rect(body, body_color.darkened(0.5), false, 2.0)
 	_draw_gear_body()
@@ -204,9 +210,18 @@ func _draw_gear_body() -> void:
 		draw_rect(Rect2(-w - 3, -40, BODY_SIZE.x + 6, 34), c)
 		draw_rect(Rect2(-w - 3, -40, BODY_SIZE.x + 6, 34), c.darkened(0.45), false, 2.0)
 		draw_rect(Rect2(-w - 3, -14, BODY_SIZE.x + 6, 5), c.darkened(0.35))
+		if gear.armor == "shadow_cloak":
+			draw_line(Vector2(0, -40), Vector2(0, -14), c.lightened(0.25), 2.0)
 		if gear.armor in ["knight_plate", "chainmail"]:
 			for x in [-14.0, 0.0, 14.0]:
 				draw_line(Vector2(x, -38), Vector2(x, -16), c.lightened(0.3), 1.5)
+	var boots := _item("boots")
+	if not boots.is_empty():
+		var c: Color = boots.color
+		for x in [-w - 3, w - 21]:
+			draw_rect(Rect2(x, -13, 24, 13), c)
+			draw_rect(Rect2(x, -13, 24, 13), c.darkened(0.45), false, 2.0)
+			draw_rect(Rect2(x, -13, 24, 4), c.lightened(0.2))
 	var charm := _item("charm")
 	if not charm.is_empty():
 		var at := Vector2(0, -32)
@@ -283,6 +298,25 @@ func _draw_pet(id: String, c: Color, feet: Vector2) -> void:
 	draw_circle(head + Vector2(4, -2), 2.2, Color.BLACK)
 	if id == "fox" or id == "baby_dragon":
 		draw_line(feet + Vector2(-14, -12), feet + Vector2(-24, -22), c, 5.0)
+
+
+## Where a slot's gear sits, relative to the feet, before scaling. Used
+## to centre gear icons.
+static func gear_anchor(slot: String) -> Vector2:
+	match slot:
+		"weapon":
+			return Vector2(BODY_SIZE.x / 2 + 6, -50)
+		"helmet":
+			return Vector2(0, -BODY_SIZE.y - 2)
+		"armor":
+			return Vector2(0, -23)
+		"boots":
+			return Vector2(0, -7)
+		"charm":
+			return Vector2(0, -34)
+		"pet":
+			return Vector2(-BODY_SIZE.x / 2 - 30, -16)
+	return Vector2.ZERO
 
 
 ## Where the pet's attacks start from, in global coordinates.

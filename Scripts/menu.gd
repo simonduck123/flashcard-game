@@ -49,9 +49,11 @@ func _ready() -> void:
 			_screen = arg.trim_prefix("--screen=")
 		elif arg.begins_with("--slot="):
 			_hero_slot = arg.trim_prefix("--slot=")
-		elif arg.begins_with("--coins="):
-			# Testing aid: start with coins to try the shop.
-			Profile.coins = arg.trim_prefix("--coins=").to_int()
+		elif arg.begins_with("--loot="):
+			# Testing aid: add random gear to try merging.
+			for i in arg.trim_prefix("--loot=").to_int():
+				var drop := Equipment.roll_drop()
+				Profile.add_piece(drop.id, drop.tier)
 	show_screen(_screen)
 
 
@@ -122,7 +124,7 @@ func _build_nav() -> void:
 		_nav.add_child(b)
 
 
-## A title row with an optional back button and the coin counter.
+## A title row with an optional back button.
 func _header(title: String, back := false) -> HBoxContainer:
 	var row := UIKit.hbox(14)
 	if back:
@@ -133,7 +135,6 @@ func _header(title: String, back := false) -> HBoxContainer:
 	var l := UIKit.label(title, 40)
 	UIKit.expand(l)
 	row.add_child(l)
-	row.add_child(UIKit.coin_pill(Profile.coins))
 	_content.add_child(row)
 	return row
 
@@ -154,7 +155,7 @@ func _hero_stage(height: float, char_scale: float) -> Control:
 	holder.add_child(ground)
 	var fighter := Fighter.new().setup(Profile.player_name, 100, Profile.skin_color(), true)
 	fighter.show_bars = false
-	fighter.gear = Profile.equipped
+	fighter.gear = Profile.equipped_ids()
 	fighter.scale = Vector2(char_scale, char_scale)
 	holder.add_child(fighter)
 	var place := func() -> void:
@@ -167,6 +168,18 @@ func _hero_stage(height: float, char_scale: float) -> Control:
 	return stage
 
 
+## Calls `action` when `control` is tapped, but not when a drag (to scroll
+## the list) happens to end on it.
+func _on_tap(control: Control, action: Callable) -> void:
+	var start := [Vector2.INF]
+	control.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				start[0] = event.global_position
+			elif start[0].distance_to(event.global_position) < 24:
+				action.call())
+
+
 # --- Home -----------------------------------------------------------------
 
 func _build_home() -> void:
@@ -177,7 +190,12 @@ func _build_home() -> void:
 	profile_button.pressed.connect(show_screen.bind("profile"))
 	top.add_child(profile_button)
 	top.add_child(UIKit.expand(Control.new()))
-	top.add_child(UIKit.coin_pill(Profile.coins))
+	var ready := Profile.merges_ready()
+	if ready > 0:
+		var merge := UIKit.button("%d merge%s ready" % [ready, "" if ready == 1 else "s"], UIKit.GREEN, 22, 60)
+		merge.custom_minimum_size.x = 220
+		merge.pressed.connect(show_screen.bind("hero"))
+		top.add_child(merge)
 	_content.add_child(top)
 
 	var title := UIKit.label("FLASHCARD\nHEROES", 64, Color.WHITE)
@@ -189,9 +207,7 @@ func _build_home() -> void:
 
 	var stage := _hero_stage(300, 2.5)
 	stage.mouse_filter = Control.MOUSE_FILTER_STOP
-	stage.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			show_screen("hero"))
+	_on_tap(stage, show_screen.bind("hero"))
 	_content.add_child(stage)
 	var hint := UIKit.label("Tap your hero to change gear", 20, UIKit.TEXT_DIM)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -258,11 +274,10 @@ func _deck_card(id: String, on_home: bool) -> PanelContainer:
 
 	if not on_home:
 		c.mouse_filter = Control.MOUSE_FILTER_PASS
-		c.gui_input.connect(func(event: InputEvent) -> void:
-			if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-				Profile.deck_id = id
-				Profile.save()
-				show_screen("home"))
+		_on_tap(c, func() -> void:
+			Profile.deck_id = id
+			Profile.save()
+			show_screen("home"))
 	return c
 
 
@@ -296,12 +311,277 @@ func _build_decks() -> void:
 
 # --- Hero -----------------------------------------------------------------
 
+## Classic gear screen: your hero in the middle, the six slots around it
+## and the bag of spare gear below. Tap any piece to see it, equip it or
+## merge it.
 func _build_hero() -> void:
 	_header("Your Hero")
 	var body := UIKit.vbox(16)
 	_content.add_child(UIKit.scroller(body))
-	body.add_child(_hero_stage(280, 2.3))
 
+	var gear_row := UIKit.hbox(12)
+	var left := UIKit.vbox(12)
+	var right := UIKit.vbox(12)
+	for slot in ["weapon", "helmet", "armor"]:
+		left.add_child(_slot_tile(slot))
+	for slot in ["boots", "charm", "pet"]:
+		right.add_child(_slot_tile(slot))
+	gear_row.add_child(left)
+	var stage := _hero_stage(SLOT_SIZE * 3 + 24, 2.5)
+	UIKit.expand(stage)
+	gear_row.add_child(stage)
+	gear_row.add_child(right)
+	body.add_child(gear_row)
+
+	body.add_child(_gear_bonus_card())
+
+	var spare := Profile.bag.filter(func(p: Dictionary) -> bool: return not Profile.is_equipped(p.uid))
+	spare.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.tier != b.tier:
+			return a.tier > b.tier
+		var sa := Equipment.SLOTS.find(Equipment.ITEMS[a.id].slot)
+		var sb := Equipment.SLOTS.find(Equipment.ITEMS[b.id].slot)
+		if sa != sb:
+			return sa < sb
+		return a.id < b.id)
+	var bag_row := UIKit.hbox(12)
+	var bag_label := UIKit.label("BAG  (%d)" % spare.size(), 22, UIKit.TEXT_DIM)
+	bag_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UIKit.expand(bag_label)
+	bag_row.add_child(bag_label)
+	var ready := Profile.merges_ready()
+	var merge_all := UIKit.button("Merge all (%d)" % ready if ready > 0 else "Merge all", UIKit.GREEN, 22, 60)
+	merge_all.custom_minimum_size.x = 210
+	merge_all.disabled = ready == 0
+	merge_all.pressed.connect(func() -> void:
+		var made := Profile.merge_all()
+		show_screen("hero")
+		_show_merged(made))
+	bag_row.add_child(merge_all)
+	body.add_child(bag_row)
+
+	if spare.is_empty():
+		body.add_child(UIKit.label("Your bag is empty. Gear drops at the end of every run.", 20, UIKit.TEXT_DIM, true))
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	for p in spare:
+		grid.add_child(_gear_tile(p, Equipment.ITEMS[p.id].slot, BAG_SIZE))
+	body.add_child(grid)
+	var how := UIKit.label("Gear drops at the end of every run, and bosses drop better gear. Collect 3 of the same item at the same tier to merge them into the next tier: Common, Rare, Epic, Legendary, Mythic.", 18, UIKit.TEXT_DIM, true)
+	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(how)
+
+
+const SLOT_SIZE := 124.0
+const BAG_SIZE := 124.0
+## How big each slot's gear is drawn in a tile of size 124.
+const ICON_SCALE := {"weapon": 1.25, "helmet": 1.4, "armor": 1.45, "boots": 1.6, "charm": 2.6, "pet": 1.7}
+
+
+## An equipment slot around the hero. Empty slots show a faint outline of
+## the kind of gear that goes there.
+func _slot_tile(slot: String) -> Control:
+	var p := Profile.piece(Profile.equipped.get(slot, -1))
+	if not p.is_empty():
+		return _gear_tile(p, slot, SLOT_SIZE)
+	var tile := Panel.new()
+	tile.custom_minimum_size = Vector2(SLOT_SIZE, SLOT_SIZE)
+	tile.add_theme_stylebox_override("panel", UIKit.style(Color(0, 0, 0, 0.3), 18, Color(1, 1, 1, 0.12), 2, 0))
+	var outline := _gear_icon({"weapon": "iron_sword", "helmet": "iron_helm", "armor": "knight_plate",
+		"boots": "leather_boots", "charm": "ruby_amulet", "pet": "puppy"}[slot], slot, SLOT_SIZE)
+	outline.modulate = Color(1, 1, 1, 0.22)
+	tile.add_child(outline)
+	var name_label := UIKit.label(Equipment.SLOT_NAMES[slot], 16, Color(1, 1, 1, 0.35))
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.position = Vector2(0, SLOT_SIZE - 26)
+	name_label.size = Vector2(SLOT_SIZE, 22)
+	tile.add_child(name_label)
+	return tile
+
+
+## A tappable square for one piece of gear, coloured by its tier.
+func _gear_tile(p: Dictionary, slot: String, size: float, tappable := true) -> Control:
+	var color := Equipment.tier_color(p.tier)
+	var tile := Panel.new()
+	tile.custom_minimum_size = Vector2(size, size)
+	tile.mouse_filter = Control.MOUSE_FILTER_PASS
+	tile.clip_contents = true
+	tile.add_theme_stylebox_override("panel", UIKit.style(color.darkened(0.6), 18, color, 4, 0))
+	tile.add_child(_gear_icon(p.id, slot, size))
+	var tier := UIKit.label(Equipment.tier_name(p.tier), 15, color.lightened(0.35))
+	tier.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tier.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	tier.add_theme_constant_override("outline_size", 4)
+	tier.position = Vector2(0, size - 26)
+	tier.size = Vector2(size, 22)
+	tile.add_child(tier)
+	if Profile.can_merge(p):
+		var badge := UIKit.label("3x", 16, Color.WHITE)
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var badge_box := PanelContainer.new()
+		badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge_box.add_theme_stylebox_override("panel", UIKit.style(UIKit.GREEN, 10, Color.TRANSPARENT, 0, 4))
+		badge_box.add_child(badge)
+		badge_box.position = Vector2(size - 46, 6)
+		tile.add_child(badge_box)
+	if tappable:
+		_on_tap(tile, _show_piece.bind(p))
+	return tile
+
+
+## Just the gear itself, drawn the same way as on the hero, centred.
+func _gear_icon(id: String, slot: String, size: float) -> Node2D:
+	var icon := Fighter.new().setup("", 1, Profile.skin_color(), true)
+	icon.show_bars = false
+	icon.show_body = false
+	icon.gear = {slot: id}
+	var s: float = ICON_SCALE[slot] * size / 124.0
+	icon.scale = Vector2(s, s)
+	icon.position = Vector2(size / 2, size / 2 - 6) - Fighter.gear_anchor(slot) * s
+	return icon
+
+
+func _gear_bonus_card() -> PanelContainer:
+	var c := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
+	var box := UIKit.vbox(4)
+	c.add_child(box)
+	box.add_child(UIKit.label("Gear bonus in every run", 20, UIKit.TEXT_DIM))
+	var stats := Profile.gear_stats()
+	var parts: Array[String] = []
+	for key in stats:
+		if stats[key] > 0:
+			parts.append(Equipment.STAT_TEXT[key] % stats[key])
+	var text := "   ".join(PackedStringArray(parts)) if not parts.is_empty() else "Nothing equipped yet."
+	var pet := Profile.pet()
+	if not pet.is_empty():
+		text += "\n%s: %s" % [pet.name, Equipment.pet_text(pet.pet)]
+	box.add_child(UIKit.label(text, 20, Color.WHITE, true))
+	return c
+
+
+# --- Popups ---------------------------------------------------------------
+
+## A dimmed overlay with a card in the middle. Tapping outside closes it.
+func _popup() -> VBoxContainer:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.name = "Popup"
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.75)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and not event.pressed:
+			overlay.queue_free())
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+	var card := UIKit.card(UIKit.PANEL, Color(1, 1, 1, 0.1), 2, 28)
+	card.custom_minimum_size.x = 620
+	center.add_child(card)
+	var box := UIKit.vbox(14)
+	card.add_child(box)
+	add_child(overlay)
+	return box
+
+
+func _close_popups() -> void:
+	for child in get_children():
+		if child.name.begins_with("Popup"):
+			child.queue_free()
+
+
+## Details of one piece, with Equip / Remove and Merge.
+func _show_piece(p: Dictionary, title := "") -> void:
+	_close_popups()
+	var item: Dictionary = Equipment.ITEMS[p.id]
+	var color := Equipment.tier_color(p.tier)
+	var box := _popup()
+	if title != "":
+		var t := UIKit.label(title, 40, UIKit.GREEN.lightened(0.3))
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(t)
+	var top := UIKit.hbox(20)
+	top.add_child(_gear_tile_static(p, 170))
+	var info := UIKit.vbox(4)
+	UIKit.expand(info)
+	info.add_child(UIKit.label(item.name, 36))
+	info.add_child(UIKit.label("%s %s" % [Equipment.tier_name(p.tier), Equipment.SLOT_NAMES[item.slot]], 22, color.lightened(0.3)))
+	info.add_child(UIKit.label(Equipment.describe(p.id, p.tier), 21, Color(1, 1, 1, 0.85), true))
+	top.add_child(info)
+	box.add_child(top)
+
+	if p.tier < Equipment.MAX_TIER:
+		var have := Profile.copies_of(p).size()
+		var next := UIKit.card(Color(0, 0, 0, 0.3), Color.TRANSPARENT, 0, 14)
+		var nb := UIKit.vbox(4)
+		next.add_child(nb)
+		nb.add_child(UIKit.label("Merge 3 into %s  (you have %d/%d)" % [Equipment.tier_name(p.tier + 1), mini(have, 3), Equipment.MERGE_COUNT], 20, Equipment.tier_color(p.tier + 1).lightened(0.3)))
+		nb.add_child(UIKit.label(Equipment.describe(p.id, p.tier + 1), 19, UIKit.TEXT_DIM, true))
+		box.add_child(next)
+	else:
+		box.add_child(UIKit.label("Mythic is the highest tier.", 20, UIKit.TEXT_DIM))
+
+	var buttons := UIKit.hbox(12)
+	if Profile.is_equipped(p.uid):
+		var remove := UIKit.button("Remove", UIKit.PANEL_LIGHT, 26, 76)
+		remove.pressed.connect(func() -> void:
+			Profile.unequip(item.slot)
+			_close_popups()
+			show_screen("hero"))
+		buttons.add_child(UIKit.expand(remove))
+	else:
+		var equip := UIKit.button("Equip", UIKit.BLUE, 26, 76)
+		equip.pressed.connect(func() -> void:
+			Profile.equip(p.uid)
+			_close_popups()
+			show_screen("hero"))
+		buttons.add_child(UIKit.expand(equip))
+	if p.tier < Equipment.MAX_TIER:
+		var merge := UIKit.button("Merge", UIKit.GREEN, 26, 76)
+		merge.disabled = not Profile.can_merge(p)
+		merge.pressed.connect(func() -> void:
+			var made := Profile.merge(p)
+			show_screen("hero")
+			_show_piece(made, "Merged!"))
+		buttons.add_child(UIKit.expand(merge))
+	box.add_child(buttons)
+
+
+## A gear tile that isn't tappable, for popups.
+func _gear_tile_static(p: Dictionary, size: float) -> Control:
+	var tile := _gear_tile(p, Equipment.ITEMS[p.id].slot, size, false)
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	return tile
+
+
+func _show_merged(made: Array) -> void:
+	if made.is_empty():
+		return
+	if made.size() == 1:
+		_show_piece(made[0], "Merged!")
+		return
+	var box := _popup()
+	var t := UIKit.label("Merged!", 40, UIKit.GREEN.lightened(0.3))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(t)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 10)
+	flow.add_theme_constant_override("v_separation", 10)
+	for p in made:
+		flow.add_child(_gear_tile_static(p, 124))
+	box.add_child(flow)
+	var ok := UIKit.button("Nice!", UIKit.BLUE, 28, 76)
+	ok.pressed.connect(_close_popups)
+	box.add_child(ok)
+
+
+## Name and body colour.
+func _look_card() -> PanelContainer:
 	# Name and colour.
 	var look := UIKit.card()
 	var look_box := UIKit.vbox(12)
@@ -340,109 +620,10 @@ func _build_hero() -> void:
 		swatch.pressed.connect(func() -> void:
 			Profile.skin = i
 			Profile.save()
-			show_screen("hero"))
+			show_screen("profile"))
 		swatches.add_child(swatch)
 	look_box.add_child(swatches)
-	body.add_child(look)
-
-	body.add_child(_gear_bonus_card())
-
-	# Slot tabs, then every item for the chosen slot.
-	var slots := HBoxContainer.new()
-	slots.add_theme_constant_override("separation", 8)
-	for slot in Equipment.SLOTS:
-		var item_id: String = Profile.equipped.get(slot, "")
-		var active: bool = slot == _hero_slot
-		var b := UIKit.button("%s\n%s" % [Equipment.SLOT_NAMES[slot], Equipment.ITEMS[item_id].name if item_id != "" else "empty"],
-			UIKit.BLUE if active else UIKit.PANEL, 17, 84)
-		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		UIKit.expand(b)
-		b.pressed.connect(func() -> void:
-			_hero_slot = slot
-			show_screen("hero"))
-		slots.add_child(b)
-	body.add_child(slots)
-
-	var ids := Equipment.ITEMS.keys().filter(func(id: String) -> bool: return Equipment.ITEMS[id].slot == _hero_slot)
-	ids.sort_custom(func(a: String, b: String) -> bool: return Equipment.ITEMS[a].price < Equipment.ITEMS[b].price)
-	for id in ids:
-		body.add_child(_item_card(id))
-	var how := UIKit.label("Earn coins in every run: more for each wave, right answer and boss.", 18, UIKit.TEXT_DIM, true)
-	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_child(how)
-
-
-func _gear_bonus_card() -> PanelContainer:
-	var c := UIKit.card(UIKit.PANEL)
-	var box := UIKit.vbox(6)
-	c.add_child(box)
-	box.add_child(UIKit.label("Gear bonus in every run", 22, UIKit.TEXT_DIM))
-	var stats := Profile.gear_stats()
-	var parts: Array[String] = []
-	for key in stats:
-		if stats[key] > 0:
-			parts.append(Equipment.STAT_TEXT[key] % stats[key])
-	var pet := Profile.pet()
-	if not pet.is_empty():
-		parts.append("%s: %s" % [pet.name, Equipment.pet_text(pet.pet)])
-	box.add_child(UIKit.label("\n".join(PackedStringArray(parts)) if not parts.is_empty() else "Nothing equipped yet.", 22, Color.WHITE, true))
-	return c
-
-
-func _item_card(id: String) -> PanelContainer:
-	var item: Dictionary = Equipment.ITEMS[id]
-	var rarity: Dictionary = Equipment.RARITIES[item.rarity]
-	var owned := Profile.owned.has(id)
-	var worn: bool = Profile.equipped.get(item.slot, "") == id
-	var c := UIKit.card(UIKit.PANEL, rarity.color if worn else Color(rarity.color, 0.35), 3 if worn else 2, 18)
-	var row := UIKit.hbox(16)
-	c.add_child(row)
-
-	# A tiny copy of your hero wearing just this item.
-	var swatch := Panel.new()
-	swatch.custom_minimum_size = Vector2(92, 92)
-	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	swatch.clip_contents = true
-	swatch.add_theme_stylebox_override("panel", UIKit.style(Color(0.2, 0.24, 0.33), 16, rarity.color, 3, 0))
-	var mini := Fighter.new().setup("", 1, Profile.skin_color(), true)
-	mini.show_bars = false
-	mini.gear = {item.slot: id}
-	mini.scale = Vector2(0.72, 0.72)
-	mini.position = Vector2(60 if item.slot == "pet" else 40, 84)
-	swatch.add_child(mini)
-	row.add_child(swatch)
-
-	var text := UIKit.vbox(2)
-	UIKit.expand(text)
-	var top := UIKit.hbox(10)
-	top.add_child(UIKit.label(item.name, 26))
-	top.add_child(UIKit.label(rarity.name.to_upper(), 16, rarity.color))
-	text.add_child(top)
-	text.add_child(UIKit.label(Equipment.describe(id), 19, Color(1, 1, 1, 0.75), true))
-	row.add_child(text)
-
-	var action: Button
-	if worn:
-		action = UIKit.button("Remove", UIKit.PANEL_LIGHT, 20, 64)
-		action.pressed.connect(func() -> void:
-			Profile.unequip(item.slot)
-			show_screen("hero"))
-	elif owned:
-		action = UIKit.button("Equip", UIKit.BLUE, 22, 64)
-		action.pressed.connect(func() -> void:
-			Profile.equip(id)
-			show_screen("hero"))
-	else:
-		action = UIKit.button("%d" % item.price, UIKit.GOLD.darkened(0.25), 24, 64)
-		action.icon = ImageTexture.create_from_image(UIKit._circle_image(22, UIKit.GOLD))
-		action.disabled = not Profile.can_buy(id)
-		action.pressed.connect(func() -> void:
-			if Profile.buy(id):
-				show_screen("hero"))
-	action.custom_minimum_size.x = 132
-	action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(action)
-	return c
+	return look
 
 
 # --- Profile --------------------------------------------------------------
@@ -452,17 +633,8 @@ func _build_profile() -> void:
 	var body := UIKit.vbox(16)
 	_content.add_child(UIKit.scroller(body))
 
-	var who := UIKit.card()
-	var who_row := UIKit.hbox(18)
-	who.add_child(who_row)
-	var avatar := TextureRect.new()
-	avatar.texture = ImageTexture.create_from_image(UIKit._circle_image(80, Profile.skin_color()))
-	who_row.add_child(avatar)
-	var who_text := UIKit.vbox(2)
-	who_text.add_child(UIKit.label(Profile.player_name, 36))
-	who_text.add_child(UIKit.label("%d runs played" % Profile.totals.runs, 22, UIKit.TEXT_DIM))
-	who_row.add_child(who_text)
-	body.add_child(who)
+	body.add_child(_hero_stage(220, 1.9))
+	body.add_child(_look_card())
 
 	var t: Dictionary = Profile.totals
 	var answered: int = t.right + t.wrong
@@ -475,7 +647,7 @@ func _build_profile() -> void:
 		["Accuracy", "%d%%" % roundi(100.0 * t.right / answered) if answered > 0 else "-"],
 		["Right answers", str(t.right)],
 		["Bosses beaten", str(t.bosses)],
-		["Coins earned", str(t.coins)],
+		["Gear found", str(t.loot)],
 		["Words learned", str(GameData.DECKS.keys().reduce(func(sum: int, id: String) -> int: return sum + _learned_count(id), 0))],
 	]
 	for tile in tiles:
@@ -544,9 +716,9 @@ func _run_row(run: Dictionary) -> PanelContainer:
 	var acc := UIKit.label("%d%% right" % roundi(100.0 * run.right / answered) if answered > 0 else "-", 22)
 	acc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(acc)
-	var coins := UIKit.label("+%d coins" % run.coins, 20, UIKit.GOLD)
-	coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	right.add_child(coins)
+	var loot := UIKit.label("+%d gear" % run.get("loot", 0), 20, UIKit.GOLD)
+	loot.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	right.add_child(loot)
 	h.add_child(right)
 	return c
 
@@ -581,7 +753,7 @@ func _build_settings() -> void:
 		_progress = WordProgress.new()
 		show_screen("home"))
 	body.add_child(reset)
-	body.add_child(UIKit.label("Deletes your coins, gear, run history, word progress and permanent perks.", 18, UIKit.TEXT_DIM, true))
+	body.add_child(UIKit.label("Deletes your gear, run history, word progress and permanent perks.", 18, UIKit.TEXT_DIM, true))
 
 	body.add_child(_section("About"))
 	body.add_child(UIKit.label("%s  v%s\nLearn words by fighting with them." % [

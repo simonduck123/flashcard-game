@@ -1,76 +1,112 @@
 class_name Equipment
 extends RefCounted
-## Gear the player keeps between runs. Each item fits one slot and gives
-## stats for every run. Pets also act in battle every few right answers.
-## Items are bought with coins earned in runs.
+## Gear the player keeps between runs. Gear drops at the end of every run.
+## Every piece has a tier. Three of the same item at the same tier merge
+## into one of the next tier, which is much stronger.
 ##
 ## stats keys:
 ##   atk: flat ATK        hp: flat max HP      shield: shield every wave
 ##   crit: % crit chance  xp: % more XP        damage: % more damage
-##   heal: % of max HP healed after each wave  coins: % more coins
+##   heal: % of max HP healed after each wave
 
-const SLOTS := ["weapon", "helmet", "armor", "charm", "pet"]
-const SLOT_NAMES := {"weapon": "Weapon", "helmet": "Helmet", "armor": "Armor", "charm": "Charm", "pet": "Pet"}
+const SLOTS := ["weapon", "helmet", "armor", "boots", "charm", "pet"]
+const SLOT_NAMES := {"weapon": "Weapon", "helmet": "Helmet", "armor": "Armor", "boots": "Boots", "charm": "Charm", "pet": "Pet"}
 
-const RARITIES := {
-	"common": {"name": "Common", "color": Color(0.7, 0.72, 0.76)},
-	"rare": {"name": "Rare", "color": Color(0.3, 0.6, 1.0)},
-	"epic": {"name": "Epic", "color": Color(0.72, 0.4, 1.0)},
-	"legendary": {"name": "Legendary", "color": Color(1.0, 0.72, 0.2)},
-}
+## Each tier multiplies the item's stats.
+const TIERS := [
+	{"name": "Common", "color": Color(0.62, 0.65, 0.7), "mult": 1.0},
+	{"name": "Rare", "color": Color(0.3, 0.6, 1.0), "mult": 1.6},
+	{"name": "Epic", "color": Color(0.72, 0.4, 1.0), "mult": 2.5},
+	{"name": "Legendary", "color": Color(1.0, 0.72, 0.2), "mult": 3.8},
+	{"name": "Mythic", "color": Color(1.0, 0.3, 0.3), "mult": 5.5},
+]
+const MAX_TIER := 4
+const MERGE_COUNT := 3
 
 const STAT_TEXT := {
 	"atk": "+%d ATK", "hp": "+%d max HP", "shield": "+%d shield every wave",
 	"crit": "+%d%% crit chance", "xp": "+%d%% XP", "damage": "+%d%% damage",
-	"heal": "Heal +%d%% after each wave", "coins": "+%d%% coins",
+	"heal": "Heal +%d%% after each wave",
 }
 
-## Pets: kind is what they do, every is how many right answers between
-## actions, power is a percent (of ATK for attacks, of max HP for heals).
+## Base items, at Common tier. Pets: kind is what they do, every is how
+## many right answers between actions, power is a percent (of ATK for
+## attacks, of max HP for heals) that grows with the tier.
 const ITEMS := {
 	# Weapons
-	"wooden_sword": {"name": "Wooden Sword", "slot": "weapon", "rarity": "common", "price": 0, "color": Color(0.72, 0.52, 0.3), "stats": {"atk": 2}},
-	"iron_sword": {"name": "Iron Sword", "slot": "weapon", "rarity": "common", "price": 120, "color": Color(0.78, 0.8, 0.85), "stats": {"atk": 4}},
-	"magic_staff": {"name": "Magic Staff", "slot": "weapon", "rarity": "rare", "price": 300, "color": Color(0.55, 0.4, 0.95), "stats": {"atk": 3, "xp": 15}},
-	"battle_axe": {"name": "Battle Axe", "slot": "weapon", "rarity": "rare", "price": 380, "color": Color(0.6, 0.62, 0.68), "stats": {"atk": 7}},
-	"flame_blade": {"name": "Flame Blade", "slot": "weapon", "rarity": "epic", "price": 850, "color": Color(1, 0.45, 0.15), "stats": {"atk": 8, "crit": 5}},
-	"dragon_slayer": {"name": "Dragon Slayer", "slot": "weapon", "rarity": "legendary", "price": 2000, "color": Color(1, 0.8, 0.3), "stats": {"atk": 14, "crit": 8}},
+	"iron_sword": {"name": "Sword", "slot": "weapon", "color": Color(0.8, 0.82, 0.88), "stats": {"atk": 3, "crit": 2}},
+	"battle_axe": {"name": "Battle Axe", "slot": "weapon", "color": Color(0.6, 0.62, 0.68), "stats": {"atk": 5}},
+	"magic_staff": {"name": "Magic Staff", "slot": "weapon", "color": Color(0.55, 0.4, 0.95), "stats": {"atk": 2, "xp": 10}},
 	# Helmets
-	"leather_cap": {"name": "Leather Cap", "slot": "helmet", "rarity": "common", "price": 80, "color": Color(0.6, 0.4, 0.25), "stats": {"hp": 10}},
-	"wizard_hat": {"name": "Wizard Hat", "slot": "helmet", "rarity": "rare", "price": 280, "color": Color(0.35, 0.3, 0.8), "stats": {"xp": 20}},
-	"iron_helm": {"name": "Iron Helm", "slot": "helmet", "rarity": "rare", "price": 320, "color": Color(0.7, 0.72, 0.78), "stats": {"hp": 20, "shield": 4}},
-	"crown": {"name": "Crown of Wisdom", "slot": "helmet", "rarity": "legendary", "price": 1600, "color": Color(1, 0.8, 0.2), "stats": {"hp": 20, "xp": 30, "crit": 5}},
+	"iron_helm": {"name": "Iron Helm", "slot": "helmet", "color": Color(0.7, 0.72, 0.78), "stats": {"hp": 10, "shield": 2}},
+	"wizard_hat": {"name": "Wizard Hat", "slot": "helmet", "color": Color(0.35, 0.3, 0.8), "stats": {"hp": 5, "xp": 10}},
+	"crown": {"name": "Crown", "slot": "helmet", "color": Color(1, 0.8, 0.2), "stats": {"crit": 3, "xp": 5}},
 	# Armor
-	"cloth_tunic": {"name": "Cloth Tunic", "slot": "armor", "rarity": "common", "price": 0, "color": Color(0.55, 0.65, 0.45), "stats": {"hp": 10}},
-	"chainmail": {"name": "Chainmail", "slot": "armor", "rarity": "rare", "price": 260, "color": Color(0.62, 0.66, 0.72), "stats": {"hp": 30}},
-	"shadow_cloak": {"name": "Shadow Cloak", "slot": "armor", "rarity": "epic", "price": 850, "color": Color(0.25, 0.2, 0.35), "stats": {"crit": 8, "damage": 10}},
-	"knight_plate": {"name": "Knight Plate", "slot": "armor", "rarity": "epic", "price": 900, "color": Color(0.85, 0.87, 0.92), "stats": {"hp": 45, "shield": 8}},
+	"chainmail": {"name": "Chainmail", "slot": "armor", "color": Color(0.62, 0.66, 0.72), "stats": {"hp": 20}},
+	"knight_plate": {"name": "Knight Plate", "slot": "armor", "color": Color(0.85, 0.87, 0.92), "stats": {"hp": 12, "shield": 4}},
+	"shadow_cloak": {"name": "Shadow Cloak", "slot": "armor", "color": Color(0.3, 0.24, 0.42), "stats": {"crit": 4, "damage": 5}},
+	# Boots
+	"leather_boots": {"name": "Leather Boots", "slot": "boots", "color": Color(0.6, 0.4, 0.25), "stats": {"hp": 8, "heal": 2}},
+	"swift_boots": {"name": "Swift Boots", "slot": "boots", "color": Color(0.3, 0.8, 0.85), "stats": {"crit": 2, "damage": 4}},
+	"iron_boots": {"name": "Iron Boots", "slot": "boots", "color": Color(0.55, 0.57, 0.62), "stats": {"hp": 6, "shield": 3}},
 	# Charms
-	"lucky_coin": {"name": "Lucky Coin", "slot": "charm", "rarity": "common", "price": 150, "color": Color(1, 0.82, 0.25), "stats": {"coins": 25}},
-	"heart_locket": {"name": "Heart Locket", "slot": "charm", "rarity": "rare", "price": 300, "color": Color(0.95, 0.35, 0.5), "stats": {"hp": 10, "heal": 5}},
-	"scholar_ring": {"name": "Scholar Ring", "slot": "charm", "rarity": "rare", "price": 320, "color": Color(0.4, 0.8, 0.95), "stats": {"xp": 25}},
-	"ruby_amulet": {"name": "Ruby Amulet", "slot": "charm", "rarity": "epic", "price": 900, "color": Color(0.9, 0.15, 0.25), "stats": {"damage": 15}},
+	"heart_locket": {"name": "Heart Locket", "slot": "charm", "color": Color(0.95, 0.35, 0.5), "stats": {"hp": 8, "heal": 3}},
+	"scholar_ring": {"name": "Scholar Ring", "slot": "charm", "color": Color(0.4, 0.8, 0.95), "stats": {"xp": 15}},
+	"ruby_amulet": {"name": "Ruby Amulet", "slot": "charm", "color": Color(0.9, 0.15, 0.25), "stats": {"damage": 8}},
 	# Pets
-	"puppy": {"name": "Puppy", "slot": "pet", "rarity": "common", "price": 200, "color": Color(0.8, 0.6, 0.35), "stats": {},
-		"pet": {"kind": "bite", "every": 4, "power": 60}},
-	"owl": {"name": "Owl", "slot": "pet", "rarity": "rare", "price": 420, "color": Color(0.65, 0.5, 0.35), "stats": {"xp": 10},
-		"pet": {"kind": "heal", "every": 5, "power": 8}},
-	"turtle": {"name": "Turtle", "slot": "pet", "rarity": "rare", "price": 420, "color": Color(0.35, 0.7, 0.4), "stats": {},
-		"pet": {"kind": "shield", "every": 4, "power": 70}},
-	"fox": {"name": "Fire Fox", "slot": "pet", "rarity": "epic", "price": 950, "color": Color(1, 0.5, 0.2), "stats": {},
-		"pet": {"kind": "fire", "every": 3, "power": 55}},
-	"baby_dragon": {"name": "Baby Dragon", "slot": "pet", "rarity": "legendary", "price": 2100, "color": Color(0.3, 0.75, 0.45), "stats": {"damage": 5},
-		"pet": {"kind": "breath", "every": 4, "power": 75}},
+	"puppy": {"name": "Puppy", "slot": "pet", "color": Color(0.8, 0.6, 0.35), "stats": {},
+		"pet": {"kind": "bite", "every": 4, "power": 50}},
+	"owl": {"name": "Owl", "slot": "pet", "color": Color(0.65, 0.5, 0.35), "stats": {"xp": 5},
+		"pet": {"kind": "heal", "every": 5, "power": 5}},
+	"turtle": {"name": "Turtle", "slot": "pet", "color": Color(0.35, 0.7, 0.4), "stats": {},
+		"pet": {"kind": "shield", "every": 4, "power": 50}},
+	"fox": {"name": "Fire Fox", "slot": "pet", "color": Color(1, 0.5, 0.2), "stats": {},
+		"pet": {"kind": "fire", "every": 4, "power": 40}},
+	"baby_dragon": {"name": "Baby Dragon", "slot": "pet", "color": Color(0.3, 0.75, 0.45), "stats": {},
+		"pet": {"kind": "breath", "every": 5, "power": 40}},
 }
 
-## What you own on a fresh profile.
-const STARTER_ITEMS := ["wooden_sword", "cloth_tunic"]
+## What a fresh profile starts with, all Common and equipped.
+const STARTER_ITEMS := ["iron_sword", "chainmail"]
 
-## Body colors for the character screen.
+## Chance of each tier for a normal drop, and for a boss drop.
+const DROP_WEIGHTS := {"0": 85, "1": 13, "2": 2}
+const BOSS_DROP_WEIGHTS := {"1": 75, "2": 22, "3": 3}
+
+## Body colors for the profile screen.
 const SKINS := [
 	Color(0.3, 0.55, 0.9), Color(0.86, 0.3, 0.3), Color(0.25, 0.7, 0.45), Color(0.95, 0.7, 0.2),
 	Color(0.62, 0.35, 0.85), Color(0.95, 0.5, 0.65), Color(0.2, 0.75, 0.8), Color(0.45, 0.45, 0.5),
 ]
+
+
+static func tier_color(tier: int) -> Color:
+	return TIERS[clampi(tier, 0, MAX_TIER)].color
+
+
+static func tier_name(tier: int) -> String:
+	return TIERS[clampi(tier, 0, MAX_TIER)].name
+
+
+## The item's stats at a tier.
+static func stats_of(id: String, tier: int) -> Dictionary:
+	var mult: float = TIERS[clampi(tier, 0, MAX_TIER)].mult
+	var result := {}
+	for key in ITEMS[id].stats:
+		result[key] = maxi(1, roundi(ITEMS[id].stats[key] * mult))
+	return result
+
+
+## The pet's ability at a tier: power grows, and it acts one answer sooner
+## from Legendary up.
+static func pet_of(id: String, tier: int) -> Dictionary:
+	if not ITEMS[id].has("pet"):
+		return {}
+	var pet: Dictionary = ITEMS[id].pet.duplicate()
+	pet.power = roundi(pet.power * TIERS[clampi(tier, 0, MAX_TIER)].mult)
+	if tier >= 3:
+		pet.every = maxi(2, pet.every - 1)
+	return pet
 
 
 static func pet_text(pet: Dictionary) -> String:
@@ -88,30 +124,34 @@ static func pet_text(pet: Dictionary) -> String:
 	return ""
 
 
-## All the lines that describe an item, for the shop and the character screen.
-static func describe(id: String) -> String:
-	var item: Dictionary = ITEMS[id]
+## All the lines that describe an item at a tier.
+static func describe(id: String, tier: int) -> String:
 	var lines: Array[String] = []
-	for key in item.stats:
-		lines.append(STAT_TEXT[key] % item.stats[key])
-	if item.has("pet"):
-		lines.append(pet_text(item.pet))
+	var stats := stats_of(id, tier)
+	for key in stats:
+		lines.append(STAT_TEXT[key] % stats[key])
+	var pet := pet_of(id, tier)
+	if not pet.is_empty():
+		lines.append(pet_text(pet))
 	return "\n".join(PackedStringArray(lines))
 
 
-## Adds up the stats of every equipped item. `equipped`: slot -> item id.
-static func total_stats(equipped: Dictionary) -> Dictionary:
+## Adds up stats of item instances ({id, tier}).
+static func total_stats(pieces: Array) -> Dictionary:
 	var total := {}
 	for key in STAT_TEXT:
 		total[key] = 0
-	for slot in equipped:
-		var id: String = equipped[slot]
-		if not ITEMS.has(id):
+	for piece in pieces:
+		if not ITEMS.has(piece.id):
 			continue
-		for key in ITEMS[id].stats:
-			total[key] += ITEMS[id].stats[key]
+		var stats := stats_of(piece.id, piece.tier)
+		for key in stats:
+			total[key] += stats[key]
 	return total
 
 
-static func rarity_color(id: String) -> Color:
-	return RARITIES[ITEMS[id].rarity].color
+## A random drop: {id, tier}.
+static func roll_drop(boss := false) -> Dictionary:
+	var weights := BOSS_DROP_WEIGHTS if boss else DROP_WEIGHTS
+	var tier := int(GameData.weighted_pick(weights))
+	return {"id": ITEMS.keys().pick_random(), "tier": tier}
