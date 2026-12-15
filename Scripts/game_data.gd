@@ -97,3 +97,92 @@ static func random_card_type(bias := "") -> String:
 	if bias != "" and weights.has(bias):
 		weights[bias] += 4
 	return weighted_pick(weights)
+
+
+## Weapons fire on their own while you answer. Most charge up with right
+## answers ("every": how many), some fire on every card you play.
+## You can carry MAX_WEAPONS. Each goes to Lv 5. Two weapons at Lv 3+ that
+## belong together can be fused into one evolved weapon.
+## values: [count, percent] per level, used by the weapon code.
+const MAX_WEAPONS := 4
+const MAX_WEAPON_LEVEL := 5
+const WEAPONS := {
+	"sky_lightning": {"name": "Sky Lightning", "every": 3, "color": Color(1, 0.95, 0.4),
+		"desc": "Every 3 right answers, %d bolt(s) fall from the sky for %d%%",
+		"values": [[1, 80], [2, 90], [2, 115], [3, 125], [4, 145]]},
+	"chain_bolt": {"name": "Thunderbolt", "every": 4, "color": Color(0.55, 0.85, 1),
+		"desc": "Every 4 right answers, a bolt jumps %d times for %d%% each",
+		"values": [[2, 70], [3, 80], [3, 100], [4, 110], [5, 130]]},
+	"meteor": {"name": "Meteor", "every": 5, "color": Color(1, 0.45, 0.15),
+		"desc": "Every 5 right answers, a meteor smashes the front enemy for %d%% (+%d%% splash)",
+		"values": [[250, 40], [300, 45], [360, 50], [430, 60], [520, 70]]},
+	"boomerang": {"name": "Boomerang", "every": 0, "color": Color(0.85, 0.65, 0.35),
+		"desc": "%d%% chance on a right answer: hits every enemy twice for %d%%",
+		"values": [[30, 35], [40, 40], [50, 45], [60, 50], [70, 60]]},
+	"poison": {"name": "Poison Cloud", "every": 3, "color": Color(0.55, 0.9, 0.3),
+		"desc": "Every 3 right answers, poison all enemies for %d turns (%d%% a turn, stacks)",
+		"values": [[4, 25], [4, 30], [5, 40], [5, 50], [6, 60]]},
+	"frost": {"name": "Frost Orb", "every": 4, "color": Color(0.6, 0.9, 1),
+		"desc": "Every 4 right answers, freeze the front enemy %d extra turn(s) and hit %d%%",
+		"values": [[1, 80], [1, 100], [2, 110], [2, 130], [3, 150]]},
+	"blades": {"name": "Spinning Blades", "every": 0, "color": Color(0.8, 0.8, 0.9),
+		"desc": "Every card you play, %d blade(s) hit all enemies for %d%%",
+		"values": [[1, 15], [1, 22], [2, 20], [2, 26], [3, 28]]},
+	"ghost_sword": {"name": "Ghost Sword", "every": 0, "color": Color(0.75, 0.6, 1),
+		"desc": "STRIKE and FLURRY cards add %d ghost slash(es) of %d%%",
+		"values": [[1, 50], [2, 50], [2, 65], [3, 70], [4, 80]]},
+	"holy": {"name": "Holy Light", "every": 5, "color": Color(1, 0.95, 0.7),
+		"desc": "Every 5 right answers, gain %d shield and heal %d%% of max HP",
+		"values": [[15, 5], [22, 7], [30, 9], [40, 11], [55, 14]]},
+	"laser": {"name": "Laser Beam", "every": 6, "color": Color(1, 0.3, 0.4),
+		"desc": "Every 6 right answers, a laser pierces %d time(s) through all enemies for %d%%",
+		"values": [[1, 200], [1, 250], [2, 160], [2, 200], [3, 190]]},
+	"drone": {"name": "Battle Drone", "every": 0, "color": Color(0.5, 0.95, 0.75),
+		"desc": "Every card, even wrong ones, the drone fires %d shot(s) of %d%%",
+		"values": [[1, 30], [2, 28], [2, 36], [3, 38], [4, 42]]},
+	"black_hole": {"name": "Black Hole", "every": 7, "color": Color(0.6, 0.35, 0.9),
+		"desc": "Every 7 right answers, all enemies lose %d%% of their HP (+%d%% ATK)",
+		"values": [[10, 50], [13, 60], [16, 70], [20, 85], [25, 100]]},
+}
+
+## Evolved weapons. Offered on level up when you own both parts at Lv 3+.
+const FUSIONS := {
+	"storm_god": {"name": "Storm God", "parts": ["sky_lightning", "chain_bolt"], "every": 2, "color": Color(0.8, 0.95, 1),
+		"desc": "Every 2 right answers, 5 sky bolts that each jump to another enemy (130%)"},
+	"plague_comet": {"name": "Plague Comet", "parts": ["meteor", "poison"], "every": 4, "color": Color(0.7, 1, 0.3),
+		"desc": "Every 4 right answers, a toxic comet: 450% to the front, poisons all (60% for 6)"},
+	"frost_laser": {"name": "Absolute Zero", "parts": ["frost", "laser"], "every": 4, "color": Color(0.5, 0.95, 1),
+		"desc": "Every 4 right answers, an ice beam hits all for 300% and freezes them 2 turns"},
+	"blade_storm": {"name": "Blade Storm", "parts": ["boomerang", "blades"], "every": 0, "color": Color(0.95, 0.85, 0.6),
+		"desc": "Every card, a storm of blades hits all enemies 3 times for 40%"},
+	"mech_swarm": {"name": "Mech Swarm", "parts": ["drone", "ghost_sword"], "every": 0, "color": Color(0.6, 1, 0.9),
+		"desc": "Every card, 6 drones fire for 45% and every STRIKE is copied 3 times"},
+	"eclipse": {"name": "Eclipse", "parts": ["holy", "black_hole"], "every": 5, "color": Color(1, 0.8, 0.4),
+		"desc": "Every 5 right answers, all enemies lose 25% HP and you heal what they lost"},
+}
+
+## Wild run-changing relics. Pick one after every boss.
+const RELICS := {
+	"twin_souls": {"name": "Twin Souls", "desc": "Every card plays twice. Enemies have +50% HP.", "color": Color(0.85, 0.85, 1)},
+	"glass_dice": {"name": "Loaded Dice", "desc": "+25% crit chance and crits deal x4.", "color": Color(0.95, 0.3, 0.55)},
+	"berserker": {"name": "Berserker Blood", "desc": "The lower your HP, the more damage (up to +150%).", "color": Color(0.8, 0.1, 0.15)},
+	"chain_reaction": {"name": "Chain Reaction", "desc": "Enemies explode when they die, hitting the others for 50% of their max HP.", "color": Color(1, 0.55, 0.1)},
+	"overclock": {"name": "Overclock", "desc": "Every weapon fires 1 right answer sooner.", "color": Color(0.3, 0.85, 0.85)},
+	"phoenix": {"name": "Phoenix Feather", "desc": "Once this run, come back from defeat at full HP.", "color": Color(1, 0.6, 0.2)},
+	"endless": {"name": "Endless Streak", "desc": "No streak cap, and a wrong answer only halves your streak.", "color": Color(1, 0.75, 0.3)},
+	"time_warp": {"name": "Time Warp", "desc": "Enemies wait 1 more card before every attack.", "color": Color(0.6, 0.5, 1)},
+	"golden": {"name": "Golden Deck", "desc": "Every card in your deck levels up right now (+50% each).", "color": Color(0.95, 0.8, 0.3)},
+	"lucky": {"name": "Four-Leaf Clover", "desc": "Level ups offer 4 choices instead of 3.", "color": Color(0.3, 0.85, 0.4)},
+}
+
+
+static func weapon_text(id: String, level: int) -> String:
+	if FUSIONS.has(id):
+		return FUSIONS[id].desc
+	var w: Dictionary = WEAPONS[id]
+	var v: Array = w.values[clampi(level, 1, MAX_WEAPON_LEVEL) - 1]
+	return w.desc % v
+
+
+static func weapon_info(id: String) -> Dictionary:
+	return FUSIONS[id] if FUSIONS.has(id) else WEAPONS[id]

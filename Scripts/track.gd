@@ -18,6 +18,10 @@ const BIG_SCALE := Vector2(2.2, 2.2)
 
 var player: Fighter
 var enemies: Array[Fighter] = []
+## Set by relics: enemy HP multiplier and extra cards before each attack.
+var hp_mult := 1.0
+var slow := 0
+@onready var fx: Fx = Fx.new()
 var _lunge: Tween
 
 
@@ -25,6 +29,7 @@ func _ready() -> void:
 	player = Fighter.new().setup("You", PLAYER_HP, Color(0.3, 0.55, 0.9), true)
 	player.scale = FIGHTER_SCALE
 	add_child(player)
+	add_child(fx)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 
@@ -62,9 +67,9 @@ func spawn_wave(wave: int, speed_bonus := 0) -> void:
 
 
 func _add_enemy(p_name: String, color: Color, hp: int, atk: int, cd: int, slot: int) -> Fighter:
-	var enemy := Fighter.new().setup(p_name, maxi(1, hp), color)
+	var enemy := Fighter.new().setup(p_name, maxi(1, roundi(hp * hp_mult)), color)
 	enemy.attack = maxi(1, atk)
-	enemy.cooldown = maxi(1, cd)
+	enemy.cooldown = maxi(1, cd + slow)
 	# Stagger the first attacks so a group doesn't all hit at once.
 	enemy.countdown = enemy.cooldown + slot
 	enemy.set_meta("slot", ENEMY_SLOTS[slot])
@@ -72,6 +77,7 @@ func _add_enemy(p_name: String, color: Color, hp: int, atk: int, cd: int, slot: 
 	enemy.defeated.connect(func() -> void: enemy_killed.emit(enemy))
 	enemy.died.connect(_on_enemy_died.bind(enemy))
 	add_child(enemy)
+	move_child(fx, -1)
 	enemies.append(enemy)
 	return enemy
 
@@ -100,12 +106,21 @@ func hit_front(damage: int, color := Color(1, 0.85, 0.2), big := false) -> int:
 ## that reach 0 attack the player. Returns the total damage the player took.
 func enemy_phase(ticks: int) -> int:
 	var taken := 0
-	for enemy: Fighter in enemies.duplicate():
-		if not is_instance_valid(enemy) or not enemy.is_alive() or not player.is_alive():
+	for entry in enemies.duplicate():
+		# Enemies can be freed while we wait between attacks.
+		if not is_instance_valid(entry) or not entry.is_alive() or not player.is_alive():
 			continue
+		var enemy: Fighter = entry
 		if enemy.burn_turns > 0:
 			enemy.burn_turns -= 1
 			enemy.take_damage(enemy.burn_damage, Color(1, 0.55, 0.1))
+			if not enemy.is_alive():
+				continue
+		if enemy.poison_turns > 0:
+			enemy.poison_turns -= 1
+			enemy.take_damage(enemy.poison_damage, Color(0.55, 1, 0.35))
+			if enemy.poison_turns == 0:
+				enemy.poison_damage = 0
 			if not enemy.is_alive():
 				continue
 		enemy.countdown -= ticks

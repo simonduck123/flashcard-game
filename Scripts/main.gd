@@ -50,6 +50,9 @@ var question := {}
 var asked_at := 0.0
 var resolving := true
 var autoplay := false
+var weapons: WeaponSystem
+var relics: Array[String] = []
+var phoenix_used := false
 
 @onready var track: Track = %Track
 @onready var ui: CanvasLayer = %UI
@@ -75,11 +78,17 @@ func _ready() -> void:
 	ChoicePanel.autoplay = autoplay
 	all_cards = load_deck(DECK_PATH)
 	_build_ui()
+	if OS.get_cmdline_user_args().has("--tough"):
+		# Testing aid: a sturdy player so autoplay reaches late waves.
+		track.player.max_hp = 5000
+		track.player.hp = 5000
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 	if all_cards.size() < 2:
 		_streak_label.text = "Could not load %s" % DECK_PATH
 		return
+	weapons = WeaponSystem.new(self, track)
+	add_child(weapons)
 	track.enemy_killed.connect(_on_enemy_killed)
 	track.player_hit.connect(_on_player_hit)
 	_start_run()
@@ -144,10 +153,27 @@ func _start_run() -> void:
 	var lines := deck.map(func(c: Dictionary) -> String: return "%s  =  %s" % [c.word, c.translation])
 	await choice.ask("Your words", "%s run. These are your cards:" % GameData.BLESSINGS[blessing_id].name,
 		[{"title": "Let's go", "body": "\n".join(PackedStringArray(lines)), "color": GameData.BLESSINGS[blessing_id].color}])
+	await _pick_starting_weapon()
+	if OS.get_cmdline_user_args().has("--fusion-test"):
+		# Testing aid: start with a fusion ready.
+		weapons.owned = {"sky_lightning": 3, "chain_bolt": 3}
+		pending_levels += 1
 	if pending_levels > 0:
 		await _level_up_picks("A free skill to start")
 	_start_wave()
 	_next_card()
+
+
+func _pick_starting_weapon() -> void:
+	var ids: Array = GameData.WEAPONS.keys()
+	ids.shuffle()
+	ids = ids.slice(0, 3)
+	var options := ids.map(func(id: String) -> Dictionary:
+		return {"title": GameData.WEAPONS[id].name, "body": GameData.weapon_text(id, 1),
+			"color": GameData.WEAPONS[id].color, "tag": "WEAPON"})
+	var id: String = ids[await choice.ask("Pick a weapon", "It fires on its own while you answer", options)]
+	weapons.add_or_upgrade(id)
+	_update_hud()
 
 
 ## A copy of a CSV card for this run, with a random type.
@@ -228,10 +254,19 @@ func _answer(side: int) -> void:
 		wrong_total += 1
 		await _miss(card)
 
+	await weapons.after_card(correct, card)
 	if not track.living().is_empty():
 		await get_tree().create_timer(0.2).timeout
 		var ticks := 2 if not correct and blessing_id != "big_deck" else 1
 		await track.enemy_phase(ticks)
+	if not track.player.is_alive() and relics.has("phoenix") and not phoenix_used:
+		phoenix_used = true
+		await get_tree().create_timer(0.5).timeout
+		track.player.hp = track.player.max_hp
+		track.player.modulate = Color.WHITE
+		track.player.queue_redraw()
+		track.fx.ring(track.player.center(), Color(1, 0.6, 0.2), 120)
+		_announce("PHOENIX REBIRTH", Color(1, 0.6, 0.2))
 	if not track.player.is_alive():
 		await _game_over()
 		return
@@ -253,7 +288,7 @@ func _play_card(card: Dictionary, fast: bool) -> void:
 
 	var mult := card_scale(card)
 	var streak_step := STREAK_STEP + GameData.ability_value("streak", abilities.get("streak", 0)) / 100.0
-	mult *= 1.0 + (mini(streak, STREAK_CAP) - 1) * streak_step
+	mult *= 1.0 + (streak_for_bonus() - 1) * streak_step
 	var shouts: Array[String] = []
 	if chain >= 2:
 		mult *= 1.0 + (chain - 1) * (CHAIN_STEP + GameData.ability_value("chain", abilities.get("chain", 0)) / 100.0)
@@ -271,6 +306,9 @@ func _play_card(card: Dictionary, fast: bool) -> void:
 	_update_hud()
 
 	await _perform(card, mult)
+	if relics.has("twin_souls") and not track.living().is_empty():
+		await get_tree().create_timer(0.15).timeout
+		await _perform(card, mult)
 	if abilities.has("echo") and randf() * 100.0 < GameData.ability_value("echo", abilities.echo) and not track.living().is_empty():
 		await get_tree().create_timer(0.2).timeout
 		_announce("ECHO!", Color(0.85, 0.85, 1))
@@ -315,13 +353,18 @@ func _perform(card: Dictionary, mult: float) -> void:
 
 
 ## One hit on one enemy, with crits, life steal and kindling.
-func _hit(enemy: Fighter, damage: float, big := false) -> void:
-	if enemy == null or not enemy.is_alive():
+func _hit(target, damage: float, big := false) -> void:
+	# Weapons can aim at an enemy that was freed during their animation.
+	if target == null or not is_instance_valid(target) or not target.is_alive():
 		return
+	var enemy: Fighter = target
 	track._lunge_player()
 	var color := Color(1, 0.85, 0.2)
-	if abilities.has("crit") and randf() * 100.0 < GameData.ability_value("crit", abilities.crit):
-		damage *= 2.0
+	var crit_chance := GameData.ability_value("crit", abilities.get("crit", 0))
+	if relics.has("glass_dice"):
+		crit_chance += 25.0
+	if randf() * 100.0 < crit_chance:
+		damage *= 4.0 if relics.has("glass_dice") else 2.0
 		color = Color(1, 0.35, 0.65)
 		big = true
 	var lost := enemy.take_damage(maxi(1, roundi(damage)), color, big)
@@ -329,6 +372,10 @@ func _hit(enemy: Fighter, damage: float, big := false) -> void:
 		track.player.heal(roundi(lost * GameData.ability_value("vampire", abilities.vampire) / 100.0))
 	if abilities.has("kindling") and enemy.is_alive() and randf() * 100.0 < GameData.ability_value("kindling", abilities.kindling):
 		enemy.ignite(maxi(2, roundi(atk * 0.4)), 3)
+
+
+func streak_for_bonus() -> int:
+	return streak if relics.has("endless") else mini(streak, STREAK_CAP)
 
 
 ## How strong a card is on its own: +50% per level above 1, times its multiplier.
@@ -342,11 +389,13 @@ func damage_bonus() -> float:
 		bonus += 0.3
 	elif blessing_id == "glass":
 		bonus += 0.6
+	if relics.has("berserker"):
+		bonus += 1.5 * (1.0 - float(track.player.hp) / float(track.player.max_hp))
 	return bonus
 
 
 func _miss(card: Dictionary) -> void:
-	streak = 0
+	streak = streak / 2 if relics.has("endless") else 0
 	chain = 0
 	last_type = ""
 	charged = 1.0
@@ -436,6 +485,8 @@ func _on_enemy_killed(enemy: Fighter) -> void:
 	if blessing_id == "reverse":
 		bonus += 0.4
 	xp += roundi(gain * bonus)
+	if relics.has("chain_reaction"):
+		_explode.call_deferred(enemy.center(), roundi(enemy.max_hp * 0.5))
 	while xp >= xp_needed():
 		xp -= xp_needed()
 		level += 1
@@ -443,6 +494,12 @@ func _on_enemy_killed(enemy: Fighter) -> void:
 		pending_levels += 1
 		_announce("LEVEL UP!", Color(0.6, 0.9, 1))
 	_update_hud()
+
+
+func _explode(at: Vector2, damage: int) -> void:
+	track.fx.ring(at, Color(1, 0.55, 0.1), 110)
+	for other in track.living():
+		other.take_damage(damage, Color(1, 0.55, 0.1))
 
 
 func _on_player_hit(enemy: Fighter, amount: int) -> void:
@@ -454,33 +511,145 @@ func xp_needed() -> int:
 	return 15 + 10 * (level - 1)
 
 
-func _level_up_picks(subtitle := "Pick a new skill or upgrade one") -> void:
+func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void:
 	while pending_levels > 0:
 		pending_levels -= 1
-		var ids: Array = GameData.ABILITIES.keys().filter(func(id: String) -> bool: return abilities.get(id, 0) < GameData.MAX_ABILITY_LEVEL)
-		if ids.is_empty():
+		var offers := _level_offers(4 if relics.has("lucky") else 3)
+		if offers.is_empty():
 			atk += 3
 			continue
-		ids.shuffle()
-		ids = ids.slice(0, 3)
-		var options := ids.map(func(id: String) -> Dictionary:
-			var next: int = abilities.get(id, 0) + 1
-			var a: Dictionary = GameData.ABILITIES[id]
-			return {"title": a.name, "body": GameData.ability_text(id, next), "color": a.color,
-				"tag": "NEW" if next == 1 else "Lv %d > %d" % [next - 1, next]})
-		var id: String = ids[await choice.ask("Level %d!" % level, subtitle, options)]
-		abilities[id] = abilities.get(id, 0) + 1
-		if id == "vitality":
-			var gain := int(GameData.ability_value("vitality", abilities[id]))
-			track.player.max_hp += gain
-			track.player.heal(gain)
+		var options := offers.map(_offer_option)
+		var offer: Dictionary = offers[await choice.ask("Level %d!" % level, subtitle, options)]
+		match offer.kind:
+			"fusion":
+				weapons.fuse(offer.id)
+				track.fx.flash(GameData.FUSIONS[offer.id].color)
+				_announce("FUSION!", GameData.FUSIONS[offer.id].color)
+			"weapon":
+				weapons.add_or_upgrade(offer.id)
+			_:
+				abilities[offer.id] = abilities.get(offer.id, 0) + 1
+				if offer.id == "vitality":
+					var gain := int(GameData.ability_value("vitality", abilities[offer.id]))
+					track.player.max_hp += gain
+					track.player.heal(gain)
 		_update_hud()
+
+
+## What a level up can offer: a ready fusion first, then a mix of weapons
+## (new or upgrades) and skills. Each entry: {kind, id}.
+func _level_offers(count: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in weapons.fusions_ready():
+		result.append({"kind": "fusion", "id": id})
+	result = result.slice(0, 1)
+	var weapon_offers: Array[Dictionary] = []
+	for id in GameData.WEAPONS:
+		var lv := weapons.level_of(id)
+		if lv > 0 and lv < GameData.MAX_WEAPON_LEVEL:
+			weapon_offers.append({"kind": "weapon", "id": id})
+		elif lv == 0 and weapons.can_add() and not _fused_away(id):
+			weapon_offers.append({"kind": "weapon", "id": id})
+	var skill_offers: Array[Dictionary] = []
+	for id in GameData.ABILITIES:
+		if abilities.get(id, 0) < GameData.MAX_ABILITY_LEVEL:
+			skill_offers.append({"kind": "ability", "id": id})
+	weapon_offers.shuffle()
+	# Weapons that can fuse with one you own go last, so they are offered first.
+	weapon_offers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(_partner_of(a.id) != "") < int(_partner_of(b.id) != ""))
+	skill_offers.shuffle()
+	# Alternate so there is always a weapon and a skill to choose from.
+	while result.size() < count and not (weapon_offers.is_empty() and skill_offers.is_empty()):
+		var take_weapon := result.size() % 2 == 0
+		if take_weapon and not weapon_offers.is_empty() or skill_offers.is_empty():
+			result.append(weapon_offers.pop_back())
+		else:
+			result.append(skill_offers.pop_back())
+	return result
+
+
+## The owned weapon that `id` fuses with, or "".
+func _partner_of(id: String) -> String:
+	for fusion in GameData.FUSIONS:
+		var parts: Array = GameData.FUSIONS[fusion].parts
+		if id in parts:
+			var other: String = parts[1] if parts[0] == id else parts[0]
+			if weapons.level_of(other) > 0:
+				return other
+	return ""
+
+
+## The fusion a base weapon belongs to.
+static func fusion_of(id: String) -> String:
+	for fusion in GameData.FUSIONS:
+		if id in GameData.FUSIONS[fusion].parts:
+			return fusion
+	return ""
+
+
+## True if a weapon was used up in a fusion you own.
+func _fused_away(id: String) -> bool:
+	for fusion in weapons.owned:
+		if GameData.FUSIONS.has(fusion) and id in GameData.FUSIONS[fusion].parts:
+			return true
+	return false
+
+
+func _offer_option(offer: Dictionary) -> Dictionary:
+	match offer.kind:
+		"fusion":
+			var f: Dictionary = GameData.FUSIONS[offer.id]
+			var parts: Array = f.parts.map(func(p: String) -> String: return GameData.WEAPONS[p].name)
+			return {"title": f.name, "tag": "FUSION", "color": f.color, "big": true,
+				"body": "%s + %s\n%s" % [parts[0], parts[1], f.desc]}
+		"weapon":
+			var w: Dictionary = GameData.WEAPONS[offer.id]
+			var next := weapons.level_of(offer.id) + 1
+			var fusion: Dictionary = GameData.FUSIONS[fusion_of(offer.id)]
+			var partner: String = fusion.parts[1] if fusion.parts[0] == offer.id else fusion.parts[0]
+			var body := GameData.weapon_text(offer.id, next)
+			body += "\nFuses with %s into %s (both Lv 3)" % [GameData.WEAPONS[partner].name, fusion.name]
+			return {"title": w.name, "color": w.color, "body": body,
+				"tag": "NEW WEAPON" if next == 1 else "WEAPON Lv %d > %d" % [next - 1, next]}
+		_:
+			var a: Dictionary = GameData.ABILITIES[offer.id]
+			var next: int = abilities.get(offer.id, 0) + 1
+			return {"title": a.name, "body": GameData.ability_text(offer.id, next), "color": a.color,
+				"tag": "NEW SKILL" if next == 1 else "SKILL Lv %d > %d" % [next - 1, next]}
+
+
+## After a boss: pick one wild relic that changes the rest of the run.
+func _relic_pick() -> void:
+	var ids: Array = GameData.RELICS.keys().filter(func(id: String) -> bool: return not relics.has(id))
+	if ids.is_empty():
+		return
+	ids.shuffle()
+	ids = ids.slice(0, 3)
+	var options := ids.map(func(id: String) -> Dictionary:
+		var r: Dictionary = GameData.RELICS[id]
+		return {"title": r.name, "body": r.desc, "color": r.color, "tag": "RELIC", "big": true})
+	var id: String = ids[await choice.ask("Boss defeated!", "Choose a relic. It changes the rest of your run.", options)]
+	relics.append(id)
+	match id:
+		"twin_souls":
+			track.hp_mult = 1.5
+		"overclock":
+			weapons.overclock = true
+		"time_warp":
+			track.slow = 1
+		"golden":
+			for card in deck:
+				card.power += 1
+	_update_hud()
 
 
 ## A wave is beaten: heal a little, pick a new card, and the next wave comes.
 func _wave_clear() -> void:
 	await get_tree().create_timer(0.5).timeout
 	track.player.heal(roundi(track.player.max_hp * WAVE_HEAL))
+	if wave % GameData.BOSS_EVERY == 0:
+		await _relic_pick()
 	var offers: Array[Dictionary] = []
 	for source in progress.take_fresh(pool, 2):
 		var card := _make_card(source)
@@ -670,24 +839,36 @@ func _update_hud() -> void:
 	_xp_bar.value = xp
 	for chip in _skills.get_children():
 		chip.queue_free()
+	if weapons != null:
+		for id in weapons.owned:
+			_add_chip(weapons.chip_text(id), GameData.weapon_info(id).color, true)
+	for id in relics:
+		_add_chip(GameData.RELICS[id].name, GameData.RELICS[id].color, true)
 	for id in abilities:
-		var a: Dictionary = GameData.ABILITIES[id]
-		var chip := PanelContainer.new()
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0, 0, 0, 0.4)
-		style.border_color = a.color
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(12)
-		style.content_margin_left = 10
-		style.content_margin_right = 10
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		chip.add_theme_stylebox_override("panel", style)
-		chip.add_child(SwipeCard.label("%s %d" % [a.name, abilities[id]], 16, a.color.lightened(0.3)))
-		_skills.add_child(chip)
+		_add_chip("%s %d" % [GameData.ABILITIES[id].name, abilities[id]], GameData.ABILITIES[id].color, false)
+	_update_streak()
+
+
+func _add_chip(text: String, color: Color, solid: bool) -> void:
+	var chip := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(color.darkened(0.55), 0.9) if solid else Color(0, 0, 0, 0.4)
+	style.border_color = color
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	chip.add_theme_stylebox_override("panel", style)
+	chip.add_child(SwipeCard.label(text, 15, color.lightened(0.3)))
+	_skills.add_child(chip)
+
+
+func _update_streak() -> void:
 	if streak >= 2:
 		var step := STREAK_STEP + GameData.ability_value("streak", abilities.get("streak", 0)) / 100.0
-		_streak_label.text = "Streak %d   x%.1f" % [streak, 1.0 + (mini(streak, STREAK_CAP) - 1) * step]
+		_streak_label.text = "Streak %d   x%.1f" % [streak, 1.0 + (streak_for_bonus() - 1) * step]
 		_streak_label.add_theme_color_override("font_color", Color(1, 0.75, 0.3))
 	else:
 		_streak_label.text = "Swipe the card to the right answer"
@@ -706,7 +887,7 @@ func _announce(text: String, color: Color) -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.size = Vector2(screen.x, 50)
 	_announcing += 1
-	label.position = Vector2(0, track.ground_y() - 290 + 48 * ((_announcing - 1) % 3))
+	label.position = Vector2(0, track.ground_y() - 230 + 48 * ((_announcing - 1) % 3))
 	label.pivot_offset = label.size / 2
 	label.scale = Vector2(0.6, 0.6)
 	ui.add_child(label)

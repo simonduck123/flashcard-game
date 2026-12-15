@@ -26,6 +26,9 @@ var shield := 0
 ## Burning enemies take `burn_damage` every time enemies act, for `burn_turns`.
 var burn_damage := 0
 var burn_turns := 0
+## Poison stacks: each new dose adds to the damage per turn.
+var poison_damage := 0
+var poison_turns := 0
 
 
 func setup(p_name: String, p_hp: int, p_color: Color, p_is_player := false) -> Fighter:
@@ -88,6 +91,26 @@ func ignite(damage: int, turns := 3) -> void:
 	queue_redraw()
 
 
+func poison(damage: int, turns: int) -> void:
+	poison_damage += damage
+	poison_turns = maxi(poison_turns, turns)
+	queue_redraw()
+
+
+## Pushes the next attack back.
+func freeze(turns: int) -> void:
+	countdown += turns
+	float_text("frozen", Color(0.6, 0.9, 1))
+	modulate = Color(0.6, 0.85, 1)
+	create_tween().tween_property(self, "modulate", Color.WHITE, 0.8)
+	queue_redraw()
+
+
+## Where effects should aim, in global coordinates.
+func center() -> Vector2:
+	return global_position + Vector2(0, -BODY_SIZE.y * 0.5 * scale.y)
+
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	# Body stands on the track line at y = 0.
@@ -108,6 +131,9 @@ func _draw() -> void:
 	if burn_turns > 0:
 		for fx in [-14.0, 0.0, 14.0]:
 			draw_colored_polygon(PackedVector2Array([Vector2(fx - 5, -4), Vector2(fx, -20), Vector2(fx + 5, -4)]), Color(1, 0.55, 0.1, 0.9))
+	if poison_turns > 0:
+		for px in [-16.0, 16.0]:
+			draw_circle(Vector2(px, -BODY_SIZE.y * 0.45), 5.0, Color(0.5, 0.95, 0.3, 0.85))
 	# HP bar and name above the body.
 	var bar := Rect2(Vector2(-BODY_SIZE.x / 2 - 4, -BODY_SIZE.y - 24), Vector2(BODY_SIZE.x + 8, 8))
 	draw_rect(bar, Color(0.15, 0.15, 0.15))

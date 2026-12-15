@@ -60,7 +60,11 @@ func ask(title: String, subtitle: String, options: Array) -> int:
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
 	if autoplay:
-		get_tree().create_timer(1.2).timeout.connect(func() -> void: _pick(randi() % options.size()))
+		var pick := randi() % options.size()
+		for i in options.size():
+			if options[i].get("tag", "") == "FUSION":
+				pick = i
+		get_tree().create_timer(1.2).timeout.connect(func() -> void: _pick(pick))
 	return await chosen
 
 
