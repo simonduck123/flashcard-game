@@ -7,7 +7,7 @@ extends Control
 
 const RUN_SCENE := "res://Scenes/Main.tscn"
 ## Play sits in the middle of the tab bar. Settings opens from Profile.
-const TABS := ["decks", "hero", "home", "store", "profile"]
+const TABS := ["store", "decks", "home", "hero", "profile"]
 const TAB_NAMES := {"home": "PLAY", "decks": "Decks", "hero": "Hero", "store": "Store", "profile": "Profile"}
 const TAB_COLORS := {"home": UIKit.RED, "decks": UIKit.ORANGE, "hero": UIKit.PURPLE, "store": UIKit.GOLD,
 	"profile": UIKit.TEAL, "settings": UIKit.TEAL, "rewards": UIKit.RED}
