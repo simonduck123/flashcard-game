@@ -1,11 +1,12 @@
 extends Control
 ## The start menu. A bottom tab bar switches between Home (play and pick a
-## deck), Hero (name, look and gear), Profile (stats and run history) and
-## Settings. Everything is built in code, like the rest of the game.
+## deck), Hero (gear and merging), Store (chests for gold), Profile (name,
+## look, stats and run history) and Settings. After a run it opens on the
+## rewards screen. Everything is built in code, like the rest of the game.
 
 const RUN_SCENE := "res://Scenes/Main.tscn"
-const TABS := ["home", "hero", "profile", "settings"]
-const TAB_NAMES := {"home": "Play", "hero": "Hero", "profile": "Profile", "settings": "Settings"}
+const TABS := ["home", "hero", "store", "profile", "settings"]
+const TAB_NAMES := {"home": "Play", "hero": "Hero", "store": "Store", "profile": "Profile", "settings": "Settings"}
 
 var _screen := "home"
 var _hero_slot := "weapon"
@@ -21,6 +22,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.has("--autoplay"):
 		# Testing aid: skip the menu and play a run by itself.
+		Profile.last_run = {}
 		start_run.call_deferred()
 		return
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -49,11 +51,16 @@ func _ready() -> void:
 			_screen = arg.trim_prefix("--screen=")
 		elif arg.begins_with("--slot="):
 			_hero_slot = arg.trim_prefix("--slot=")
+		elif arg.begins_with("--gold="):
+			# Testing aid: start with gold to try the store.
+			Profile.gold = arg.trim_prefix("--gold=").to_int()
 		elif arg.begins_with("--loot="):
 			# Testing aid: add random gear to try merging.
 			for i in arg.trim_prefix("--loot=").to_int():
 				var drop := Equipment.roll_drop()
 				Profile.add_piece(drop.id, drop.tier)
+	if not Profile.last_run.is_empty():
+		_screen = "rewards"
 	show_screen(_screen)
 
 
@@ -86,11 +93,17 @@ func show_screen(screen: String) -> void:
 			scroll = (old[0] as ScrollContainer).scroll_vertical
 	_screen = screen
 	_reset_armed = false
+	if screen != "rewards":
+		Profile.last_run = {}
 	for child in _content.get_children():
 		child.queue_free()
 	match screen:
 		"hero":
 			_build_hero()
+		"store":
+			_build_store()
+		"rewards":
+			_build_rewards()
 		"profile":
 			_build_profile()
 		"settings":
@@ -115,10 +128,10 @@ func _restore_scroll(value: int) -> void:
 func _build_nav() -> void:
 	for child in _nav.get_children():
 		child.queue_free()
-	_nav.visible = _screen != "decks"
+	_nav.visible = _screen not in ["decks", "rewards"]
 	for tab in TABS:
 		var active: bool = tab == _screen
-		var b := UIKit.button(TAB_NAMES[tab], UIKit.BLUE if active else UIKit.PANEL, 24, 80)
+		var b := UIKit.button(TAB_NAMES[tab], UIKit.BLUE if active else UIKit.PANEL, 21, 80)
 		UIKit.expand(b)
 		b.pressed.connect(show_screen.bind(tab))
 		_nav.add_child(b)
@@ -135,6 +148,7 @@ func _header(title: String, back := false) -> HBoxContainer:
 	var l := UIKit.label(title, 40)
 	UIKit.expand(l)
 	row.add_child(l)
+	row.add_child(UIKit.gold_pill(Profile.gold))
 	_content.add_child(row)
 	return row
 
@@ -192,10 +206,11 @@ func _build_home() -> void:
 	top.add_child(UIKit.expand(Control.new()))
 	var ready := Profile.merges_ready()
 	if ready > 0:
-		var merge := UIKit.button("%d merge%s ready" % [ready, "" if ready == 1 else "s"], UIKit.GREEN, 22, 60)
-		merge.custom_minimum_size.x = 220
+		var merge := UIKit.button("%d merge%s" % [ready, "" if ready == 1 else "s"], UIKit.GREEN, 22, 60)
+		merge.custom_minimum_size.x = 150
 		merge.pressed.connect(show_screen.bind("hero"))
 		top.add_child(merge)
+	top.add_child(UIKit.gold_pill(Profile.gold))
 	_content.add_child(top)
 
 	var title := UIKit.label("FLASHCARD\nHEROES", 64, Color.WHITE)
@@ -626,6 +641,195 @@ func _look_card() -> PanelContainer:
 	return look
 
 
+# --- Rewards --------------------------------------------------------------
+
+## Shown after every run: how it went, the gold earned and the gear found.
+func _build_rewards() -> void:
+	var run: Dictionary = Profile.last_run
+	var deck: Dictionary = GameData.DECKS[run.deck]
+	var body := UIKit.vbox(16)
+	_content.add_child(UIKit.scroller(body))
+
+	var title := UIKit.label("RUN OVER", 56, Color.WHITE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_outline_color", Color(0.85, 0.3, 0.2))
+	title.add_theme_constant_override("outline_size", 12)
+	body.add_child(title)
+	var sub := UIKit.label("%s   Wave %d%s" % [deck.name, run.wave, "   NEW BEST!" if run.new_best else "   (best %d)" % run.best],
+		24, UIKit.GOLD if run.new_best else UIKit.TEXT_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(sub)
+
+	var answered: int = run.right + run.wrong
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	for tile in [["Right answers", "%d / %d" % [run.right, answered]], ["Best streak", str(run.streak)], ["Level", str(run.level)]]:
+		var c := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 14)
+		UIKit.expand(c)
+		var v := UIKit.vbox(0)
+		v.add_child(UIKit.label(tile[1], 32, Color.WHITE))
+		v.add_child(UIKit.label(tile[0], 18, UIKit.TEXT_DIM))
+		c.add_child(v)
+		grid.add_child(c)
+	body.add_child(grid)
+
+	body.add_child(_section("Rewards"))
+	var gold_card := UIKit.card(UIKit.PANEL, UIKit.GOLD, 2, 18)
+	var gold_row := UIKit.hbox(14)
+	gold_card.add_child(gold_row)
+	gold_row.add_child(UIKit.coin(44))
+	var gold_text := UIKit.vbox(0)
+	UIKit.expand(gold_text)
+	gold_text.add_child(UIKit.label("+%d gold" % run.gold, 34, UIKit.GOLD))
+	gold_text.add_child(UIKit.label("You now have %d. Spend it on chests in the Store." % Profile.gold, 18, UIKit.TEXT_DIM, true))
+	gold_row.add_child(gold_text)
+	body.add_child(gold_card)
+
+	var loot: Array = run.loot.filter(func(p: Dictionary) -> bool: return Profile.bag.has(p))
+	var gear_card := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 18)
+	var gear_box := UIKit.vbox(12)
+	gear_card.add_child(gear_box)
+	gear_box.add_child(UIKit.label("Gear found  (%d)" % run.loot.size(), 24))
+	gear_box.add_child(_loot_grid(loot))
+	if Profile.merges_ready() > 0:
+		gear_box.add_child(UIKit.label("You have gear ready to merge on the Hero screen.", 18, UIKit.GREEN.lightened(0.3), true))
+	body.add_child(gear_card)
+
+	if not run.missed.is_empty():
+		body.add_child(_section("Words to review"))
+		var words := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
+		words.add_child(UIKit.label("\n".join(PackedStringArray(run.missed)), 22, Color(1, 1, 1, 0.85), true))
+		body.add_child(words)
+
+	var buttons := UIKit.hbox(12)
+	var home := UIKit.button("Continue", UIKit.BLUE, 30, 100)
+	home.pressed.connect(func() -> void:
+		Profile.last_run = {}
+		show_screen("home"))
+	buttons.add_child(UIKit.expand(home))
+	var again := UIKit.button("Play again", UIKit.GREEN, 30, 100)
+	again.pressed.connect(func() -> void:
+		Profile.last_run = {}
+		start_run())
+	buttons.add_child(UIKit.expand(again))
+	_content.add_child(buttons)
+
+
+## Gear tiles with the item name under each one.
+func _loot_grid(pieces: Array) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	for p in pieces:
+		var cell := UIKit.vbox(4)
+		cell.add_child(_gear_tile(p, Equipment.ITEMS[p.id].slot, 132, false))
+		var name_label := UIKit.label(Equipment.ITEMS[p.id].name, 16, Color(1, 1, 1, 0.8), true)
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_label.custom_minimum_size.x = 132
+		cell.add_child(name_label)
+		grid.add_child(cell)
+	return grid
+
+
+# --- Store ----------------------------------------------------------------
+
+func _build_store() -> void:
+	_header("Store")
+	var body := UIKit.vbox(16)
+	_content.add_child(UIKit.scroller(body))
+	body.add_child(UIKit.label("Chests hold random gear. Better chests hold more pieces and better tiers.", 20, UIKit.TEXT_DIM, true))
+	for id in Equipment.CHESTS:
+		body.add_child(_chest_card(id))
+	body.add_child(UIKit.label("You earn gold for every wave you clear, and triple for a boss.", 18, UIKit.TEXT_DIM, true))
+
+
+func _chest_card(id: String) -> PanelContainer:
+	var chest: Dictionary = Equipment.CHESTS[id]
+	var c := UIKit.card(UIKit.PANEL, Color(chest.color, 0.6), 2, 20)
+	var row := UIKit.hbox(18)
+	c.add_child(row)
+	row.add_child(_chest_icon(chest.color, 130))
+
+	var text := UIKit.vbox(6)
+	UIKit.expand(text)
+	text.add_child(UIKit.label(chest.name, 30))
+	text.add_child(UIKit.label("%d piece%s of gear" % [chest.count, "" if chest.count == 1 else "s"], 20, Color(1, 1, 1, 0.8)))
+	var chances := HFlowContainer.new()
+	chances.add_theme_constant_override("h_separation", 12)
+	chances.add_theme_constant_override("v_separation", 2)
+	for tier in chest.weights:
+		chances.add_child(UIKit.label("%s %d%%" % [Equipment.tier_name(int(tier)), chest.weights[tier]], 18,
+			Equipment.tier_color(int(tier)).lightened(0.25)))
+	text.add_child(chances)
+	var buy := UIKit.button("  %d" % chest.price, UIKit.GOLD.darkened(0.25), 26, 64)
+	buy.icon = _avatar_circle(24, UIKit.GOLD)
+	buy.disabled = Profile.gold < chest.price
+	buy.pressed.connect(func() -> void:
+		var loot := Profile.open_chest(id)
+		if loot.is_empty():
+			return
+		show_screen("store")
+		_show_chest_loot(chest, loot))
+	text.add_child(buy)
+	row.add_child(text)
+	return c
+
+
+## A simple chest: box, lid, bands and a lock.
+func _chest_icon(color: Color, size: float) -> Control:
+	var icon := Control.new()
+	icon.custom_minimum_size = Vector2(size, size)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.draw.connect(func() -> void:
+		var w := size * 0.86
+		var x := (size - w) / 2
+		var dark := color.darkened(0.45)
+		icon.draw_rect(Rect2(x, size * 0.46, w, size * 0.4), color.darkened(0.15))
+		icon.draw_rect(Rect2(x, size * 0.2, w, size * 0.26), color)
+		icon.draw_rect(Rect2(x, size * 0.2, w, size * 0.66), dark, false, 4.0)
+		icon.draw_line(Vector2(x, size * 0.46), Vector2(x + w, size * 0.46), dark, 4.0)
+		for bx in [x + w * 0.2, x + w * 0.8]:
+			icon.draw_line(Vector2(bx, size * 0.2), Vector2(bx, size * 0.86), dark, 5.0)
+		icon.draw_rect(Rect2(size / 2 - 10, size * 0.4, 20, 24), Color(1, 0.88, 0.4))
+		icon.draw_rect(Rect2(size / 2 - 10, size * 0.4, 20, 24), dark, false, 3.0))
+	return icon
+
+
+func _show_chest_loot(chest: Dictionary, loot: Array) -> void:
+	var box := _popup()
+	var t := UIKit.label(chest.name, 40, chest.color.lightened(0.3))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(t)
+	var sub := UIKit.label("You got:", 22, UIKit.TEXT_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	var holder := CenterContainer.new()
+	var grid := _loot_grid(loot)
+	grid.columns = mini(4, loot.size())
+	holder.add_child(grid)
+	box.add_child(holder)
+	var best := 0
+	for p in loot:
+		best = maxi(best, p.tier)
+	if best >= 2:
+		var wow := UIKit.label("%s!" % Equipment.tier_name(best).to_upper(), 30, Equipment.tier_color(best).lightened(0.2))
+		wow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(wow)
+	if Profile.merges_ready() > 0:
+		var hint := UIKit.label("You have gear ready to merge on the Hero screen.", 18, UIKit.GREEN.lightened(0.3), true)
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(hint)
+	var ok := UIKit.button("Nice!", UIKit.BLUE, 28, 76)
+	ok.pressed.connect(_close_popups)
+	box.add_child(ok)
+
+
+func _avatar_circle(size: int, color: Color) -> Texture2D:
+	return ImageTexture.create_from_image(UIKit._circle_image(size, color))
+
+
 # --- Profile --------------------------------------------------------------
 
 func _build_profile() -> void:
@@ -647,7 +851,7 @@ func _build_profile() -> void:
 		["Accuracy", "%d%%" % roundi(100.0 * t.right / answered) if answered > 0 else "-"],
 		["Right answers", str(t.right)],
 		["Bosses beaten", str(t.bosses)],
-		["Gear found", str(t.loot)],
+		["Gold earned", str(t.gold)],
 		["Words learned", str(GameData.DECKS.keys().reduce(func(sum: int, id: String) -> int: return sum + _learned_count(id), 0))],
 	]
 	for tile in tiles:
@@ -716,7 +920,7 @@ func _run_row(run: Dictionary) -> PanelContainer:
 	var acc := UIKit.label("%d%% right" % roundi(100.0 * run.right / answered) if answered > 0 else "-", 22)
 	acc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(acc)
-	var loot := UIKit.label("+%d gear" % run.get("loot", 0), 20, UIKit.GOLD)
+	var loot := UIKit.label("+%d gold  +%d gear" % [run.get("gold", 0), run.get("loot", 0)], 20, UIKit.GOLD)
 	loot.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(loot)
 	h.add_child(right)
@@ -753,7 +957,7 @@ func _build_settings() -> void:
 		_progress = WordProgress.new()
 		show_screen("home"))
 	body.add_child(reset)
-	body.add_child(UIKit.label("Deletes your gear, run history, word progress and permanent perks.", 18, UIKit.TEXT_DIM, true))
+	body.add_child(UIKit.label("Deletes your gold, gear, run history, word progress and permanent perks.", 18, UIKit.TEXT_DIM, true))
 
 	body.add_child(_section("About"))
 	body.add_child(UIKit.label("%s  v%s\nLearn words by fighting with them." % [

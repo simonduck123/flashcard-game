@@ -13,7 +13,7 @@ extends Node2D
 ##
 ## The deck, the hero's look and gear come from the Profile autoload, set
 ## up on the start menu. Gear adds stats, pets act every few right answers,
-## and every run drops new gear to equip or merge.
+## every cleared wave pays gold, and every run drops new gear.
 
 const MENU_SCENE := "res://Scenes/Menu.tscn"
 const START_DECK := 8
@@ -65,6 +65,7 @@ var pet := {}                           # the equipped pet item, or {}
 var pet_charge := 0
 var bosses_beaten := 0
 var run_over := false
+var gold := 0                           # earned this run, paid out at the end
 
 @onready var track: Track = %Track
 @onready var ui: CanvasLayer = %UI
@@ -664,6 +665,10 @@ func _relic_pick() -> void:
 func _wave_clear() -> void:
 	await get_tree().create_timer(0.5).timeout
 	track.player.heal(roundi(track.player.max_hp * (WAVE_HEAL + (perk_value("recovery") + gear_value("heal")) / 100.0)))
+	var wave_gold := Equipment.wave_gold(wave)
+	gold += wave_gold
+	_announce("+%d gold" % wave_gold, UIKit.GOLD)
+	_update_hud()
 	if wave % GameData.BOSS_EVERY == 0:
 		bosses_beaten += 1
 		await _relic_pick()
@@ -755,35 +760,24 @@ func perk_value(id: String) -> float:
 func _game_over() -> void:
 	run_over = true
 	_pause_button.visible = false
-	var old_best := Profile.best_wave(deck_id)
-	var loot := _finish_run()
-	var answered := right_total + wrong_total
-	var lines: Array[String] = [
-		"Reached wave %d%s" % [wave, "  (new best!)" if wave > old_best else "  (best %d)" % old_best],
-		"Right answers: %d / %d" % [right_total, answered],
-		"Best streak: %d   Level: %d" % [best_streak, level],
-	]
-	lines.append("\nGear found: " + ", ".join(PackedStringArray(loot.map(func(p: Dictionary) -> String:
-		return "%s %s" % [Equipment.tier_name(p.tier), Equipment.ITEMS[p.id].name]))))
-	if Profile.merges_ready() > 0:
-		lines.append("You can merge gear on the Hero screen!")
-	if not missed.is_empty():
-		var review := missed.slice(0, 6).map(func(w: String) -> String:
-			return "%s = %s" % [w, all_cards.filter(func(c: Dictionary) -> bool: return c.word == w)[0].translation])
-		lines.append("\nWords to review:\n" + "\n".join(PackedStringArray(review)))
-	var pick := await choice.ask("Defeated", "\n".join(PackedStringArray(lines)), [
-		{"title": "Play again", "body": "Same deck, new run.", "color": UIKit.GREEN},
-		{"title": "Main menu", "body": "Equip and merge your new gear, or pick another deck.", "color": UIKit.BLUE}])
-	if pick == 0:
-		get_tree().reload_current_scene()
-	else:
-		get_tree().change_scene_to_file(MENU_SCENE)
+	_announce("DEFEATED", Color(1, 0.4, 0.3))
+	await get_tree().create_timer(1.2).timeout
+	_finish_run()
+	get_tree().change_scene_to_file(MENU_SCENE)
 
 
 ## Saves the run to the profile and hands out gear. Returns the new pieces.
+## The menu then opens on the rewards screen.
 func _finish_run() -> Array:
 	progress.finish_run(wave)
-	return Profile.finish_run(deck_id, wave, right_total, wrong_total, level, bosses_beaten)
+	var old_best := Profile.best_wave(deck_id)
+	var loot := Profile.finish_run(deck_id, wave, right_total, wrong_total, level, bosses_beaten, gold)
+	var review := missed.slice(0, 6).map(func(w: String) -> String:
+		return "%s = %s" % [w, all_cards.filter(func(c: Dictionary) -> bool: return c.word == w)[0].translation])
+	Profile.last_run = {"deck": deck_id, "wave": wave, "best": maxi(old_best, wave), "new_best": wave > old_best,
+		"right": right_total, "wrong": wrong_total, "streak": best_streak, "level": level,
+		"gold": gold, "loot": loot, "missed": review}
+	return loot
 
 
 # --- Gear and pets --------------------------------------------------------
@@ -874,7 +868,7 @@ func _build_pause_menu() -> void:
 	quit.pressed.connect(func() -> void:
 		if not armed[0]:
 			armed[0] = true
-			quit.text = "Tap again to quit (you keep the gear found)"
+			quit.text = "Tap again to quit (you keep your gold and gear)"
 			return
 		run_over = true
 		_finish_run()
@@ -1073,7 +1067,7 @@ func _update_streak() -> void:
 	var next := ""
 	if draw_pile.size() > 0:
 		next = "   Next: %s" % GameData.CARD_TYPES[draw_pile.back().type].name
-	_footer.text = "%s   Deck %d%s" % [GameData.BLESSINGS[blessing_id].name, deck.size(), next]
+	_footer.text = "%s   Deck %d%s   Gold %d" % [GameData.BLESSINGS[blessing_id].name, deck.size(), next, gold]
 	if not pet.is_empty():
 		_footer.text += "   %s %d/%d" % [pet.name, pet_charge, pet.pet.every]
 

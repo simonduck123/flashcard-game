@@ -73,6 +73,17 @@ const STARTER_ITEMS := ["iron_sword", "chainmail"]
 const DROP_WEIGHTS := {"0": 85, "1": 13, "2": 2}
 const BOSS_DROP_WEIGHTS := {"1": 75, "2": 22, "3": 3}
 
+## Chests sold in the store for gold. count: pieces inside. weights: the
+## chance (in %) of each tier for every piece.
+const CHESTS := {
+	"wooden": {"name": "Wooden Chest", "price": 100, "count": 1, "color": Color(0.62, 0.42, 0.24),
+		"weights": {"0": 80, "1": 18, "2": 2}},
+	"silver": {"name": "Silver Chest", "price": 400, "count": 3, "color": Color(0.72, 0.76, 0.82),
+		"weights": {"0": 45, "1": 45, "2": 9, "3": 1}},
+	"golden": {"name": "Golden Chest", "price": 1500, "count": 5, "color": Color(1.0, 0.78, 0.25),
+		"weights": {"1": 60, "2": 32, "3": 8}},
+}
+
 ## Body colors for the profile screen.
 const SKINS := [
 	Color(0.3, 0.55, 0.9), Color(0.86, 0.3, 0.3), Color(0.25, 0.7, 0.45), Color(0.95, 0.7, 0.2),
@@ -155,3 +166,18 @@ static func roll_drop(boss := false) -> Dictionary:
 	var weights := BOSS_DROP_WEIGHTS if boss else DROP_WEIGHTS
 	var tier := int(GameData.weighted_pick(weights))
 	return {"id": ITEMS.keys().pick_random(), "tier": tier}
+
+
+## The pieces inside one chest: [{id, tier}].
+static func roll_chest(chest_id: String) -> Array:
+	var chest: Dictionary = CHESTS[chest_id]
+	var result := []
+	for i in chest.count:
+		result.append({"id": ITEMS.keys().pick_random(), "tier": int(GameData.weighted_pick(chest.weights))})
+	return result
+
+
+## Gold for clearing a wave. Boss waves pay triple.
+static func wave_gold(wave: int) -> int:
+	var gold := 10 + 3 * wave
+	return gold * 3 if wave % GameData.BOSS_EVERY == 0 else gold
