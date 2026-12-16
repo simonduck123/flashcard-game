@@ -80,6 +80,16 @@ func _ready() -> void:
 		elif arg.begins_with("--level="):
 			# Testing aid: jump to a level.
 			Profile.level = clampi(arg.trim_prefix("--level=").to_int(), 1, GameData.MAX_LEVEL)
+		elif arg.begins_with("--streak="):
+			# Testing aid: pretend you played every day for this many days
+			# before today, then open the game today.
+			var days := arg.trim_prefix("--streak=").to_int()
+			var now := Time.get_unix_time_from_system()
+			Profile.streak = 0
+			Profile.days_played = []
+			for i in range(days, 0, -1):
+				Profile.check_in(Time.get_date_string_from_unix_time(int(now) - i * 86400))
+			Profile.check_in()
 		elif arg.begins_with("--view="):
 			_decks_view = arg.trim_prefix("--view=")
 		elif arg.begins_with("--import="):
@@ -109,7 +119,11 @@ func _safe_top() -> float:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_APPLICATION_RESUMED and _content != null and _screen == "home":
+		# Profile checks in first, so a new day shows straight away.
+		Profile.check_in()
+		show_screen("home")
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if _screen == "home":
 			get_tree().quit()
 		elif _screen == "settings":
@@ -156,6 +170,8 @@ func show_screen(screen: String) -> void:
 	_build_nav()
 	if scroll > 0:
 		_restore_scroll.call_deferred(scroll)
+	if _screen == "home" and not Profile.streak_news.is_empty():
+		_show_streak_news.call_deferred()
 
 
 func _restore_scroll(value: int) -> void:
@@ -276,6 +292,9 @@ func _build_home() -> void:
 	profile_button.pressed.connect(show_screen.bind("profile"))
 	top.add_child(profile_button)
 	top.add_child(UIKit.expand(Control.new()))
+	var streak_pill := _streak_pill()
+	_on_tap(streak_pill, _show_streak)
+	top.add_child(streak_pill)
 	var ready := Profile.merges_ready()
 	if ready > 0:
 		var merge := UIKit.button("%d merge%s" % [ready, "" if ready == 1 else "s"], UIKit.GREEN, 22, 60)
@@ -334,6 +353,172 @@ func _level_card() -> PanelContainer:
 		GameData.WAVES_PER_LEVEL, GameData.BOSS_EVERY, GameData.WAVES_PER_LEVEL,
 		_mult_text(GameData.level_mult(Profile.level) / GameData.level_mult(1))], 20, Color(1, 1, 1, 0.8), true))
 	return c
+
+
+# --- Daily streak ---------------------------------------------------------
+
+const STREAK_COLOR := Color(1.0, 0.5, 0.12)
+const WEEKDAYS := ["S", "M", "T", "W", "T", "F", "S"]
+
+
+## A little flame, drawn in code like the rest of the game. Grey when the
+## streak is at 0.
+func _flame(size: float, lit := true) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(size, size)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var outer := STREAK_COLOR if lit else Color(1, 1, 1, 0.35)
+	var inner := UIKit.GOLD if lit else Color(1, 1, 1, 0.2)
+	c.draw.connect(func() -> void:
+		for layer in [[outer, 1.0], [inner, 0.55]]:
+			var s: float = size * layer[1]
+			var r := s * 0.3
+			# A round bottom with a pointed tip, leaning a little to the right.
+			var mid := Vector2(size / 2, size - r - (size - s) * 0.08)
+			var tip := mid + Vector2(r * 0.25, -s * 0.68)
+			var points := PackedVector2Array()
+			for i in 17:
+				var a := deg_to_rad(-20.0 + 220.0 * i / 16.0)
+				points.append(mid + Vector2(cos(a), sin(a)) * r)
+			points.append(mid + Vector2(-r * 0.55, -r * 1.1))
+			points.append(tip)
+			points.append(mid + Vector2(r * 0.85, -r * 0.9))
+			c.draw_colored_polygon(points, layer[0]))
+	return c
+
+
+## The streak counter on the home screen. Tap it for the week view.
+func _streak_pill() -> PanelContainer:
+	var days := Profile.current_streak()
+	var p := UIKit.card(Color(0, 0, 0, 0.35), STREAK_COLOR if days > 0 else Color(1, 1, 1, 0.25), 2, 10)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	var row := UIKit.hbox(6)
+	row.add_child(_flame(30, days > 0))
+	row.add_child(UIKit.label(str(days), 26, STREAK_COLOR.lightened(0.3) if days > 0 else UIKit.TEXT_DIM))
+	p.add_child(row)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return p
+
+
+## The last 7 days as circles, lit on the days you played.
+func _week_row() -> HBoxContainer:
+	var row := UIKit.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var now := int(Time.get_unix_time_from_system())
+	for i in range(6, -1, -1):
+		var date := Time.get_date_dict_from_unix_time(now - i * 86400)
+		var key := "%04d-%02d-%02d" % [date.year, date.month, date.day]
+		var played := Profile.days_played.has(key)
+		var col := UIKit.vbox(4)
+		var dot := PanelContainer.new()
+		dot.custom_minimum_size = Vector2(62, 62)
+		dot.add_theme_stylebox_override("panel", UIKit.style(STREAK_COLOR if played else Color(0, 0, 0, 0.35), 31,
+			Color.WHITE if i == 0 else Color.TRANSPARENT, 3 if i == 0 else 0, 0))
+		var center := CenterContainer.new()
+		center.add_child(_flame(34, played))
+		dot.add_child(center)
+		col.add_child(dot)
+		var day_label := UIKit.label("Today" if i == 0 else WEEKDAYS[date.weekday], 18, Color.WHITE if i == 0 else UIKit.TEXT_DIM)
+		day_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(day_label)
+		row.add_child(col)
+	return row
+
+
+func _streak_title(days: int) -> Label:
+	var t := UIKit.label("%d DAY STREAK" % days if days != 1 else "1 DAY STREAK", 44, STREAK_COLOR.lightened(0.35))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_color_override("font_outline_color", STREAK_COLOR.darkened(0.5))
+	t.add_theme_constant_override("outline_size", 10)
+	return t
+
+
+func _centered_label(text: String, size: int, color: Color) -> Label:
+	var l := UIKit.label(text, size, color, true)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+
+## Tapping the streak pill: this week, your best and tomorrow's reward.
+func _show_streak() -> void:
+	var days := Profile.current_streak()
+	var box := _popup()
+	var top := CenterContainer.new()
+	top.add_child(_flame(96, days > 0))
+	box.add_child(top)
+	box.add_child(_streak_title(days))
+	box.add_child(_week_row())
+	box.add_child(_centered_label("Best streak: %d days" % Profile.best_streak, 22, UIKit.TEXT_DIM))
+	box.add_child(_milestone_row(days))
+	box.add_child(_centered_label("Open the game every day to keep your streak going. Come back tomorrow for +%s gold." % GameData.short(Profile.streak_gold(days + 1)), 20, Color(1, 1, 1, 0.85)))
+	var ok := UIKit.button("OK", UIKit.BLUE, 28, 76)
+	ok.pressed.connect(_close_popups)
+	box.add_child(ok)
+
+
+## A chest with its name, for streak milestones.
+func _chest_prize(chest_id: String, caption: String) -> PanelContainer:
+	var chest: Dictionary = Equipment.CHESTS[chest_id]
+	var c := UIKit.card(Color(0, 0, 0, 0.3), chest.color, 2, 14)
+	var row := UIKit.hbox(16)
+	c.add_child(row)
+	row.add_child(_chest_icon(chest.color, 72))
+	var text := UIKit.vbox(2)
+	UIKit.expand(text)
+	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	text.add_child(UIKit.label(caption, 20, UIKit.TEXT_DIM, true))
+	text.add_child(UIKit.label(chest.name, 28, chest.color.lightened(0.3)))
+	row.add_child(text)
+	return c
+
+
+## The next free chest the streak is heading for.
+func _milestone_row(days: int) -> PanelContainer:
+	var next := Profile.next_streak_chest(days)
+	var to_go: int = next.day - days
+	return _chest_prize(next.chest, "Day %d: free chest (%d day%s to go)" % [next.day, to_go, "" if to_go == 1 else "s"])
+
+
+## Shown on the first visit of a new day: the streak and the day's gold.
+func _show_streak_news() -> void:
+	var news: Dictionary = Profile.streak_news
+	Profile.streak_news = {}
+	if news.is_empty() or _screen != "home":
+		return
+	_close_popups()
+	show_screen("home")  # Update the gold and streak counters.
+	Sfx.play("reward")
+	var box := _popup()
+	var top := CenterContainer.new()
+	top.add_child(_flame(110))
+	box.add_child(top)
+	box.add_child(_streak_title(news.streak))
+	var message := "Welcome back! Your streak continues."
+	if news.streak == 1 and news.lost > 1:
+		message = "You missed a day, so your %d day streak ended. Start a new one today!" % news.lost
+	elif news.streak == 1:
+		message = "Your streak starts today. Come back tomorrow to keep it going!"
+	elif news.streak % 7 == 0:
+		message = "A whole week in a row! Today's gold is doubled."
+	box.add_child(_centered_label(message, 22, Color(1, 1, 1, 0.85)))
+	box.add_child(_week_row())
+	var gold_row := UIKit.hbox(10)
+	gold_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	gold_row.add_child(UIKit.coin(40))
+	gold_row.add_child(UIKit.label("+%s gold" % GameData.short(news.gold), 34, UIKit.GOLD))
+	box.add_child(gold_row)
+	if news.chest != "":
+		box.add_child(_chest_prize(news.chest, "Streak milestone!"))
+	else:
+		box.add_child(_milestone_row(news.streak))
+	var ok := UIKit.button("Open chest" if news.chest != "" else "Collect", UIKit.GREEN, 30, 84)
+	ok.pressed.connect(func() -> void:
+		Sfx.play("coins")
+		_close_popups()
+		if news.chest != "":
+			_open_chest_animated(Equipment.CHESTS[news.chest], news.loot))
+	box.add_child(ok)
 
 
 static func _mult_text(m: float) -> String:
@@ -1295,6 +1480,8 @@ func _build_profile() -> void:
 		["Right answers", str(t.right)],
 		["Bosses beaten", str(t.bosses)],
 		["Gold earned", GameData.short(t.gold)],
+		["Day streak", str(Profile.current_streak())],
+		["Best day streak", str(Profile.best_streak)],
 		["Words learned", str(DeckLibrary.all().keys().reduce(func(sum: int, id: String) -> int: return sum + _learned_count(id), 0))],
 	]
 	for tile in tiles:

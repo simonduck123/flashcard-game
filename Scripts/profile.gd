@@ -35,10 +35,36 @@ const NEW_TOTALS := {"runs": 0, "right": 0, "wrong": 0, "loot": 0, "gold": 0, "c
 var totals := NEW_TOTALS.duplicate()
 var settings := {"volume": 0.8, "vibration": true, "speed": 1.0}
 
+## Daily streak: how many days in a row the game has been opened.
+var streak := 0
+var best_streak := 0
+## Local dates ("YYYY-MM-DD") the game was opened on, newest first.
+var days_played: Array = []
+## Set when today's first visit grows or restarts the streak, so the menu
+## can show it: {streak, gold, lost}. lost is the streak that was broken
+## (0 if none). Not saved.
+var streak_news := {}
+const DAYS_KEPT := 60
+## Gold for opening the game each day: this times the streak day (up to
+## day STREAK_GOLD_DAYS), doubled every 7th day, and grown with your level
+## like all other gold.
+const STREAK_GOLD := 20
+const STREAK_GOLD_DAYS := 7
+## Free chests for long streaks: [every N days, chest]. Biggest first; on a
+## day that hits more than one, only the biggest is given.
+const STREAK_CHESTS := [[365, "diamond"], [100, "golden"], [10, "wooden"]]
+
 
 func _ready() -> void:
 	load_profile()
 	apply_settings()
+	check_in()
+
+
+func _notification(what: int) -> void:
+	# A phone can keep the game open in the background for days.
+	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		check_in()
 
 
 func load_profile() -> void:
@@ -61,6 +87,9 @@ func load_profile() -> void:
 	# Start from zero so a reset doesn't keep the old numbers in memory.
 	totals = NEW_TOTALS.duplicate()
 	totals.merge(file.get_value("runs", "totals", {}), true)
+	streak = file.get_value("streak", "days", 0)
+	best_streak = file.get_value("streak", "best", 0)
+	days_played = file.get_value("streak", "played", [])
 	var saved_settings: Dictionary = file.get_value("settings", "values", {})
 	settings.merge(saved_settings, true)
 	# Drop anything that no longer exists after an update.
@@ -92,6 +121,9 @@ func save() -> void:
 	file.set_value("runs", "history", history)
 	file.set_value("runs", "best", best)
 	file.set_value("runs", "totals", totals)
+	file.set_value("streak", "days", streak)
+	file.set_value("streak", "best", best_streak)
+	file.set_value("streak", "played", days_played)
 	file.set_value("settings", "values", settings)
 	file.save(PATH)
 	changed.emit()
@@ -321,6 +353,80 @@ func best_wave(deck := "") -> int:
 	return top
 
 
+# --- Daily streak ---------------------------------------------------------
+
+## Today's local date as "YYYY-MM-DD".
+static func today() -> String:
+	return Time.get_date_string_from_system()
+
+
+## Whole days from date `a` to date `b` (both "YYYY-MM-DD").
+static func days_between(a: String, b: String) -> int:
+	return roundi((Time.get_unix_time_from_datetime_string(b) - Time.get_unix_time_from_datetime_string(a)) / 86400.0)
+
+
+## The gold you get for reaching day `day` of a streak.
+func streak_gold(day: int) -> int:
+	var gold_for_day := STREAK_GOLD * mini(day, STREAK_GOLD_DAYS) * (2 if day % 7 == 0 else 1)
+	return roundi(gold_for_day * GameData.level_gold_mult(level))
+
+
+## The chest you get on day `day` of a streak, or "".
+static func streak_chest(day: int) -> String:
+	for milestone in STREAK_CHESTS:
+		if day % milestone[0] == 0:
+			return milestone[1]
+	return ""
+
+
+## The next streak day with a chest after `day`: {day, chest}.
+static func next_streak_chest(day: int) -> Dictionary:
+	var d := day + 1
+	while streak_chest(d) == "":
+		d += 1
+	return {"day": d, "chest": streak_chest(d)}
+
+
+func played_today() -> bool:
+	return not days_played.is_empty() and days_played[0] == today()
+
+
+## Counts today towards the streak the first time the game is opened on a
+## new day: one more day if you played yesterday, otherwise it starts again
+## at 1. Pays the day's gold and fills streak_news. `date` is for testing.
+func check_in(date := "") -> void:
+	var day := date if date != "" else today()
+	var gap := 1
+	if not days_played.is_empty():
+		gap = days_between(days_played[0], day)
+		if gap <= 0:
+			return  # Already counted today, or the clock went backwards.
+	var lost := streak if gap > 1 else 0
+	streak = streak + 1 if gap == 1 else 1
+	best_streak = maxi(best_streak, streak)
+	days_played.push_front(day)
+	days_played = days_played.slice(0, DAYS_KEPT)
+	var reward := streak_gold(streak)
+	gold += reward
+	totals.gold += reward
+	var chest := streak_chest(streak)
+	var loot := []
+	if chest != "":
+		for drop in Equipment.roll_chest(chest):
+			loot.append(add_piece(drop.id, drop.tier))
+		totals.loot += loot.size()
+	streak_news = {"streak": streak, "gold": reward, "lost": lost, "chest": chest, "loot": loot}
+	save()
+
+
+## The streak as it stands now: it only counts if you played today or
+## yesterday, so a missed day shows 0 before the game resets it.
+func current_streak() -> int:
+	if days_played.is_empty() or days_between(days_played[0], today()) > 1:
+		return 0
+	return streak
+
+
 # --- Settings -------------------------------------------------------------
 
 func set_setting(key: String, value: Variant) -> void:
@@ -351,3 +457,5 @@ func reset_all() -> void:
 	settings = kept_settings
 	save()
 	apply_settings()
+	check_in()
+	streak_news = {}
