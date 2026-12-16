@@ -287,9 +287,13 @@ func _answer(side: int) -> void:
 		await _game_over()
 		return
 	await get_tree().create_timer(0.25).timeout
-	if pending_levels > 0:
+	# A wave clear brings a new word. If you also levelled up on that turn,
+	# the weapon/skill pick waits until after your next card, so the two
+	# rewards don't land on top of each other.
+	var wave_over := track.living().is_empty()
+	if pending_levels > 0 and not wave_over:
 		await _level_up_picks()
-	if track.living().is_empty():
+	if wave_over:
 		await _wave_clear()
 	_next_card()
 
