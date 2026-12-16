@@ -13,15 +13,21 @@ var player_name := "Hero"
 var skin := 0
 var gold := 0
 var deck_id := GameData.DEFAULT_DECK
+## The global level you play next, the same for every deck. Beating it
+## unlocks the next one. See GameData.level_mult.
+var level := 1
+## Training bought with gold: stat ("atk" or "hp") -> training level.
+var training := {"atk": 0, "hp": 0}
 ## Set when a run ends, so the menu opens on the rewards screen. Not saved.
-## {deck, wave, best, new_best, right, wrong, streak, level, gold, loot, missed}
+## {deck, stage, cleared, wave, right, wrong, streak, level, gold, loot, missed}
 var last_run := {}
 ## Every piece of gear you have: {uid, id, tier}. Equipped ones too.
 var bag: Array = []
 ## slot -> uid of the equipped piece
 var equipped := {}
 var _next_uid := 1
-## Newest first. Each: {deck, wave, right, wrong, level, loot, bosses, time}
+## Newest first. Each: {deck, stage, cleared, wave, right, wrong, level, loot, bosses, time}
+## (stage is the global level, level the hero level reached in the run)
 var history: Array = []
 ## deck id -> best wave reached
 var best := {}
@@ -41,6 +47,9 @@ func load_profile() -> void:
 	skin = file.get_value("player", "skin", 0)
 	gold = file.get_value("player", "gold", 0)
 	deck_id = file.get_value("player", "deck", GameData.DEFAULT_DECK)
+	level = clampi(file.get_value("player", "level", 1), 1, GameData.MAX_LEVEL)
+	training = {"atk": 0, "hp": 0}
+	training.merge(file.get_value("player", "training", {}), true)
 	if not DeckLibrary.has(deck_id):
 		deck_id = GameData.DEFAULT_DECK
 	bag = file.get_value("bag", "pieces", [])
@@ -73,6 +82,8 @@ func save() -> void:
 	file.set_value("player", "skin", skin)
 	file.set_value("player", "gold", gold)
 	file.set_value("player", "deck", deck_id)
+	file.set_value("player", "level", level)
+	file.set_value("player", "training", training)
 	file.set_value("bag", "pieces", bag)
 	file.set_value("bag", "equipped", equipped)
 	file.set_value("bag", "next_uid", _next_uid)
@@ -223,7 +234,12 @@ static func run_drops(wave: int) -> int:
 
 
 ## Stores a finished run and hands out its gear. Returns the new pieces.
-func finish_run(deck: String, wave: int, right: int, wrong: int, level: int, bosses: int, earned_gold := 0) -> Array:
+## `stage` is the global level that was played and `cleared` whether it was
+## beaten, which unlocks the next one. `hero_level` is the level the hero
+## reached during the run.
+func finish_run(deck: String, stage: int, cleared: bool, wave: int, right: int, wrong: int, hero_level: int, bosses: int, earned_gold := 0) -> Array:
+	if cleared and stage == level:
+		level = mini(level + 1, GameData.MAX_LEVEL)
 	gold += earned_gold
 	totals.gold += earned_gold
 	var loot := []
@@ -239,7 +255,7 @@ func finish_run(deck: String, wave: int, right: int, wrong: int, level: int, bos
 	totals.loot += loot.size()
 	totals.bosses += bosses
 	best[deck] = maxi(best.get(deck, 0), wave)
-	history.push_front({"deck": deck, "wave": wave, "right": right, "wrong": wrong, "level": level,
+	history.push_front({"deck": deck, "stage": stage, "cleared": cleared, "wave": wave, "right": right, "wrong": wrong, "level": hero_level,
 		"loot": loot.size(), "gold": earned_gold, "bosses": bosses, "time": Time.get_unix_time_from_system()})
 	history = history.slice(0, HISTORY_SIZE)
 	save()
@@ -260,6 +276,37 @@ func open_chest(chest_id: String) -> Array:
 	totals.loot += loot.size()
 	save()
 	return loot
+
+
+# --- Training -------------------------------------------------------------
+
+func training_level(stat: String) -> int:
+	return training.get(stat, 0)
+
+
+## The multiplier a training stat gives every run.
+func training_mult(stat: String) -> float:
+	return GameData.training_mult(training_level(stat))
+
+
+func training_cost(stat: String) -> int:
+	return GameData.training_cost(training_level(stat))
+
+
+## Buys one training level. Returns false if you can't afford it.
+func train(stat: String) -> bool:
+	var cost := training_cost(stat)
+	if gold < cost:
+		return false
+	gold -= cost
+	training[stat] = training_level(stat) + 1
+	save()
+	return true
+
+
+## The highest level beaten so far.
+func levels_cleared() -> int:
+	return level - 1 if level < GameData.MAX_LEVEL else level
 
 
 func best_wave(deck := "") -> int:

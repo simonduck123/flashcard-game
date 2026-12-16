@@ -20,6 +20,8 @@ var player: Fighter
 var enemies: Array[Fighter] = []
 ## Set by relics: enemy HP multiplier and extra cards before each attack.
 var hp_mult := 1.0
+## How much stronger enemies are on this global level (HP and attack).
+var level_mult := 1.0
 var slow := 0
 @onready var fx: Fx = Fx.new()
 var _lunge: Tween
@@ -49,6 +51,8 @@ static func wave_stats(wave: int) -> Dictionary:
 ## `speed_bonus` makes enemies attack sooner.
 func spawn_wave(wave: int, speed_bonus := 0) -> void:
 	var base := wave_stats(wave)
+	base.hp *= level_mult
+	base.atk *= level_mult
 	if wave % GameData.BOSS_EVERY == 0:
 		var look: Dictionary = GameData.BOSSES[(wave / GameData.BOSS_EVERY - 1) % GameData.BOSSES.size()]
 		var boss := _add_enemy(look.name, look.color, roundi(base.hp * 3.2), roundi(base.atk * 1.8), 3 - speed_bonus, 0)

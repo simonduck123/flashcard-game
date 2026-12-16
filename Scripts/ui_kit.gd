@@ -139,7 +139,7 @@ static func gold_pill(amount: int) -> PanelContainer:
 	var p := card(Color(0, 0, 0, 0.35), GOLD, 2, 10)
 	var row := hbox(8)
 	row.add_child(coin(26))
-	row.add_child(label(str(amount), 26, GOLD))
+	row.add_child(label(GameData.short(amount), 26, GOLD))
 	p.add_child(row)
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return p

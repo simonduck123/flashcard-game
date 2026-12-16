@@ -181,7 +181,7 @@ func _fire(id: String, correct: bool, card: Dictionary) -> void:
 		"holy":
 			var v := _v(id)
 			fx.ring(track.player.center(), color, 90)
-			track.player.add_shield(v[0])
+			track.player.add_shield(roundi(v[0] * game.hp_scale))
 			track.player.heal(roundi(track.player.max_hp * v[1] / 100.0))
 			game._announce(info.name, color)
 		"laser":

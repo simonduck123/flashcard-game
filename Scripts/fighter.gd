@@ -76,7 +76,7 @@ func take_damage(amount: int, color := Color(1, 0.85, 0.2), big := false) -> int
 	if blocked > 0 and lost == 0:
 		float_text("block", Color(0.7, 0.8, 0.95))
 	else:
-		float_text("-%d" % amount, color, big)
+		float_text("-" + GameData.short(amount), color, big)
 	queue_redraw()
 	_hurt = 1.0
 	burst(color if lost > 0 else Color(0.75, 0.85, 1.0), 10)
@@ -98,7 +98,7 @@ func heal(amount: int) -> void:
 	hp += amount
 	if is_player:
 		Sfx.play("heal")
-	float_text("+%d" % amount, Color(0.4, 1, 0.5))
+	float_text("+" + GameData.short(amount), Color(0.4, 1, 0.5))
 	queue_redraw()
 
 
@@ -107,7 +107,7 @@ func add_shield(amount: int) -> void:
 		return
 	shield += amount
 	Sfx.play("shield")
-	float_text("+%d shield" % amount, Color(0.7, 0.8, 0.95))
+	float_text("+%s shield" % GameData.short(amount), Color(0.7, 0.8, 0.95))
 	queue_redraw()
 
 
@@ -197,9 +197,9 @@ func _draw() -> void:
 	if shield > 0:
 		var shield_bar := Rect2(bar.position - Vector2(0, 8), Vector2(bar.size.x * minf(1.0, float(shield) / float(max_hp)), 5))
 		_box(shield_bar, Color(0.75, 0.88, 1.0), 3)
-	var hp_text := "%d" % hp
+	var hp_text := GameData.short(hp)
 	if shield > 0:
-		hp_text += " +%d" % shield
+		hp_text += " +" + GameData.short(shield)
 	_text(font, Vector2(-60, top - 33), hp_text, 12, Color(1, 1, 1, 0.9))
 	_text(font, Vector2(-60, top - 50), display_name, 15, Color.WHITE)
 	if not is_player:
@@ -210,7 +210,7 @@ func _draw() -> void:
 		draw_circle(at, 12.5 * pulse, Color(0.05, 0.04, 0.12, 0.9))
 		draw_circle(at, 10.5 * pulse, Color(0.9, 0.22, 0.25) if danger else Color(0.3, 0.26, 0.5))
 		draw_string(font, at + Vector2(-20, 5), str(countdown), HORIZONTAL_ALIGNMENT_CENTER, 40, 14)
-		_text(font, Vector2(-60, 46), "ATK %d" % attack, 10, Color(1, 0.7, 0.6))
+		_text(font, Vector2(-60, 46), "ATK " + GameData.short(attack), 10, Color(1, 0.7, 0.6))
 
 
 ## How far hats, horns and crowns stick up above the body, so the hp bar

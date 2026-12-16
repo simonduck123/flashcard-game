@@ -236,3 +236,68 @@ const DEFAULT_DECK := "german_basics"
 ## Reads a deck CSV. See DeckLibrary for the format.
 static func load_deck(path: String) -> Array[Dictionary]:
 	return DeckLibrary.load_cards(path)
+
+
+## --- Levels ---------------------------------------------------------------
+## The game is played in global levels, 1 to MAX_LEVEL, the same whatever
+## deck you pick. A level is WAVES_PER_LEVEL waves with a boss on wave 5 and
+## wave 10. Beat the last boss and the next level unlocks; lose and you try
+## the same level again. There is no energy: you can play as much as you like.
+const MAX_LEVEL := 1000
+const WAVES_PER_LEVEL := 10
+## How much stronger (HP and attack) enemies are on each level. Two parts:
+## a quick early climb that soaks up the perks and gear a new player picks
+## up in their first few dozen levels (it levels off at 3x), and a slow
+## steady growth of 1.15% per level that training has to keep up with.
+## Level 1: x1, 10: x1.8, 50: x4.8, 100: x9.2, 500: x900, 1000: x274K.
+const LEVEL_GROWTH := 1.0115
+## Enemies on level 1 compared with the old endless mode. Above 1 so the
+## very first levels are a real fight.
+const BASE_DIFFICULTY := 1.4
+const EARLY_CLIMB := 2.0
+const EARLY_LEVELS := 25.0
+
+
+static func level_mult(level: int) -> float:
+	var l := float(clampi(level, 1, MAX_LEVEL) - 1)
+	return BASE_DIFFICULTY * pow(LEVEL_GROWTH, l) * (1.0 + EARLY_CLIMB * (1.0 - exp(-l / EARLY_LEVELS)))
+
+
+## Gold grows with the level, so training keeps pace with the enemies.
+static func level_gold_mult(level: int) -> float:
+	return level_mult(level)
+
+
+## --- Training -------------------------------------------------------------
+## Gold buys training levels that last forever and never stop. This is how
+## the hero keeps up with levels in the hundreds, where gear and perks are
+## long maxed out. Each level multiplies the stat by `step`, and costs a bit
+## more than the last, roughly in step with the gold higher levels pay.
+const TRAINING := {
+	"atk": {"name": "Strength", "desc": "+3% ATK in every run, for good", "color": Color(0.86, 0.26, 0.2)},
+	"hp": {"name": "Vitality", "desc": "+3% max HP and shield in every run, for good", "color": Color(0.22, 0.72, 0.4)},
+}
+const TRAINING_STEP := 1.03
+const TRAINING_BASE_COST := 2000.0
+
+
+static func training_mult(training_level: int) -> float:
+	return pow(TRAINING_STEP, training_level)
+
+
+## Gold for the next training level when you are at `training_level`.
+static func training_cost(training_level: int) -> int:
+	return roundi(TRAINING_BASE_COST * pow(TRAINING_STEP, training_level))
+
+
+## Big numbers in short form: 950, 12.3K, 4.5M, 1.2B.
+static func short(value: float) -> String:
+	var v := absf(value)
+	var sign := "-" if value < 0 else ""
+	if v < 10000:
+		return sign + str(roundi(v))
+	for unit in [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]:
+		if v >= unit[0]:
+			var n: float = v / unit[0]
+			return sign + ("%.1f%s" % [n, unit[1]] if n < 100 else "%d%s" % [int(n), unit[1]])
+	return sign + str(roundi(v))

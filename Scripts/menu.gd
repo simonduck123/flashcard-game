@@ -38,6 +38,10 @@ func _ready() -> void:
 	if args.has("--autoplay"):
 		# Testing aid: skip the menu and play a run by itself.
 		Profile.last_run = {}
+		# Spend gold on training like a player would, cheapest stat first.
+		var stat := "atk" if Profile.training_cost("atk") <= Profile.training_cost("hp") else "hp"
+		while Profile.train(stat):
+			stat = "atk" if Profile.training_cost("atk") <= Profile.training_cost("hp") else "hp"
 		start_run.call_deferred()
 		return
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -66,6 +70,9 @@ func _ready() -> void:
 		elif arg.begins_with("--gold="):
 			# Testing aid: start with gold to try the store.
 			Profile.gold = arg.trim_prefix("--gold=").to_int()
+		elif arg.begins_with("--level="):
+			# Testing aid: jump to a level.
+			Profile.level = clampi(arg.trim_prefix("--level=").to_int(), 1, GameData.MAX_LEVEL)
 		elif arg.begins_with("--view="):
 			_decks_view = arg.trim_prefix("--view=")
 		elif arg.begins_with("--import="):
@@ -287,8 +294,43 @@ func _build_home() -> void:
 	_content.add_child(hint)
 
 	_content.add_child(UIKit.spacer())
+	_content.add_child(_level_card())
 	_content.add_child(_deck_card(Profile.deck_id, true))
 
+
+
+## The level you play next, on the home screen. Levels are the same for
+## every deck.
+func _level_card() -> PanelContainer:
+	var c := UIKit.card(UIKit.PANEL, UIKit.RED, 2, 18)
+	var box := UIKit.vbox(8)
+	c.add_child(box)
+	var row := UIKit.hbox(10)
+	var title := UIKit.label("LEVEL %d" % Profile.level, 44, Color.WHITE)
+	title.add_theme_color_override("font_outline_color", UIKit.RED.darkened(0.3))
+	title.add_theme_constant_override("outline_size", 10)
+	UIKit.expand(title)
+	row.add_child(title)
+	var of := UIKit.label("of %d" % GameData.MAX_LEVEL, 22, UIKit.TEXT_DIM)
+	of.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(of)
+	box.add_child(row)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size.y = 12
+	bar.max_value = GameData.MAX_LEVEL
+	bar.value = maxf(Profile.levels_cleared(), GameData.MAX_LEVEL * 0.01)
+	bar.add_theme_stylebox_override("background", UIKit.style(Color(0, 0, 0, 0.4), 6, Color.TRANSPARENT, 0, 0))
+	bar.add_theme_stylebox_override("fill", UIKit.style(UIKit.RED, 6, Color.TRANSPARENT, 0, 0))
+	box.add_child(bar)
+	box.add_child(UIKit.label("%d waves with a boss on wave %d and %d. Enemies x%s stronger than level 1." % [
+		GameData.WAVES_PER_LEVEL, GameData.BOSS_EVERY, GameData.WAVES_PER_LEVEL,
+		_mult_text(GameData.level_mult(Profile.level) / GameData.level_mult(1))], 20, Color(1, 1, 1, 0.8), true))
+	return c
+
+
+static func _mult_text(m: float) -> String:
+	return "%.1f" % m if m < 100 else GameData.short(m)
 
 
 func _avatar_texture() -> Texture2D:
@@ -333,9 +375,7 @@ func _deck_card(id: String, on_home: bool) -> PanelContainer:
 
 	var stats := UIKit.hbox(10)
 	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var best := Profile.best_wave(id)
-	var info := UIKit.label("%d / %d words learned     %s" % [learned, words.size(),
-		"Best: wave %d" % best if best > 0 else "Not played yet"], 20, Color(1, 1, 1, 0.8))
+	var info := UIKit.label("%d / %d words learned" % [learned, words.size()], 20, Color(1, 1, 1, 0.8))
 	UIKit.expand(info)
 	stats.add_child(info)
 	if on_home:
@@ -706,6 +746,7 @@ func _build_hero() -> void:
 	body.add_child(gear_row)
 
 	body.add_child(_gear_bonus_card())
+	body.add_child(_training_card())
 
 	var spare := Profile.bag.filter(func(p: Dictionary) -> bool: return not Profile.is_equipped(p.uid))
 	spare.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -831,6 +872,37 @@ func _gear_bonus_card() -> PanelContainer:
 	if not pet.is_empty():
 		text += "\n%s: %s" % [pet.name, Equipment.pet_text(pet.pet)]
 	box.add_child(UIKit.label(text, 20, Color.WHITE, true))
+	return c
+
+
+## Training: spend gold on ATK and HP that last forever. It never maxes
+## out, so it is how the hero keeps up with high levels.
+func _training_card() -> PanelContainer:
+	var c := UIKit.card(UIKit.PANEL, UIKit.GOLD, 2, 16)
+	var box := UIKit.vbox(10)
+	c.add_child(box)
+	box.add_child(UIKit.label("TRAINING", 22, UIKit.GOLD))
+	for stat in GameData.TRAINING:
+		var info: Dictionary = GameData.TRAINING[stat]
+		var row := UIKit.hbox(12)
+		var text := UIKit.vbox(0)
+		UIKit.expand(text)
+		text.add_child(UIKit.label("%s  Lv %d" % [info.name, Profile.training_level(stat)], 26, info.color.lightened(0.3)))
+		text.add_child(UIKit.label("%s. Now x%s" % [info.desc, _mult_text(Profile.training_mult(stat))], 18, UIKit.TEXT_DIM, true))
+		row.add_child(text)
+		var cost := Profile.training_cost(stat)
+		var buy := UIKit.button(GameData.short(cost), UIKit.GREEN, 24, 64)
+		buy.icon = ImageTexture.create_from_image(UIKit._circle_image(26, UIKit.GOLD))
+		buy.custom_minimum_size.x = 170
+		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		buy.disabled = Profile.gold < cost
+		buy.pressed.connect(func() -> void:
+			if Profile.train(stat):
+				Sfx.play("level_up")
+				show_screen("hero"))
+		row.add_child(buy)
+		box.add_child(row)
+	box.add_child(UIKit.label("Training never maxes out. Higher levels pay more gold, so you can keep training to beat them.", 18, UIKit.TEXT_DIM, true))
 	return c
 
 
@@ -1009,13 +1081,15 @@ func _build_rewards() -> void:
 	var body := UIKit.vbox(16)
 	_content.add_child(UIKit.scroller(body))
 
-	var title := UIKit.label("RUN OVER", 56, Color.WHITE)
+	var won: bool = run.cleared
+	var title := UIKit.label("LEVEL %d CLEARED!" % run.stage if won else "DEFEATED", 52, UIKit.GOLD if won else Color.WHITE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_color_override("font_outline_color", Color(0.85, 0.3, 0.2))
 	title.add_theme_constant_override("outline_size", 12)
 	body.add_child(title)
-	var sub := UIKit.label("%s   Wave %d%s" % [deck.name, run.wave, "   NEW BEST!" if run.new_best else "   (best %d)" % run.best],
-		24, UIKit.GOLD if run.new_best else UIKit.TEXT_DIM)
+	var sub := UIKit.label("%s   Level %d is next" % [deck.name, Profile.level] if won
+		else "%s   Level %d, reached wave %d of %d" % [deck.name, run.stage, run.wave, GameData.WAVES_PER_LEVEL],
+		24, UIKit.GOLD if won else UIKit.TEXT_DIM, true)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(sub)
 
@@ -1023,7 +1097,7 @@ func _build_rewards() -> void:
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 12)
-	for tile in [["Right answers", "%d / %d" % [run.right, answered]], ["Best streak", str(run.streak)], ["Level", str(run.level)]]:
+	for tile in [["Right answers", "%d / %d" % [run.right, answered]], ["Best streak", str(run.streak)], ["Hero level", str(run.level)]]:
 		var c := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 14)
 		UIKit.expand(c)
 		var v := UIKit.vbox(0)
@@ -1040,8 +1114,8 @@ func _build_rewards() -> void:
 	gold_row.add_child(UIKit.coin(44))
 	var gold_text := UIKit.vbox(0)
 	UIKit.expand(gold_text)
-	gold_text.add_child(UIKit.label("+%d gold" % run.gold, 34, UIKit.GOLD))
-	gold_text.add_child(UIKit.label("You now have %d. Spend it on chests in the Store." % Profile.gold, 18, UIKit.TEXT_DIM, true))
+	gold_text.add_child(UIKit.label("+%s gold" % GameData.short(run.gold), 34, UIKit.GOLD))
+	gold_text.add_child(UIKit.label("You now have %s. Train your hero or buy chests in the Store." % GameData.short(Profile.gold), 18, UIKit.TEXT_DIM, true))
 	gold_row.add_child(gold_text)
 	body.add_child(gold_card)
 
@@ -1067,7 +1141,13 @@ func _build_rewards() -> void:
 		Profile.last_run = {}
 		show_screen("home"))
 	buttons.add_child(UIKit.expand(home))
-	var again := UIKit.button("Play again", UIKit.GREEN, 30, 100)
+	if not won:
+		var train := UIKit.button("Train", UIKit.PURPLE, 30, 100)
+		train.pressed.connect(func() -> void:
+			Profile.last_run = {}
+			show_screen("hero"))
+		buttons.add_child(UIKit.expand(train))
+	var again := UIKit.button("Next level" if won else "Try again", UIKit.GREEN, 30, 100)
 	again.pressed.connect(func() -> void:
 		Profile.last_run = {}
 		start_run())
@@ -1101,7 +1181,7 @@ func _build_store() -> void:
 	body.add_child(UIKit.label("Chests hold random gear. Better chests hold more pieces and better tiers.", 20, UIKit.TEXT_DIM, true))
 	for id in Equipment.CHESTS:
 		body.add_child(_chest_card(id))
-	body.add_child(UIKit.label("You earn gold for every wave you clear, and triple for a boss.", 18, UIKit.TEXT_DIM, true))
+	body.add_child(UIKit.label("You earn gold for every wave you clear, triple for a boss, and higher levels pay more. Gold also buys training on the Hero screen.", 18, UIKit.TEXT_DIM, true))
 
 
 func _chest_card(id: String) -> PanelContainer:
@@ -1213,11 +1293,11 @@ func _build_profile() -> void:
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 14)
 	var tiles := [
-		["Best wave", str(Profile.best_wave())],
+		["Level", str(Profile.level)],
 		["Accuracy", "%d%%" % roundi(100.0 * t.right / answered) if answered > 0 else "-"],
 		["Right answers", str(t.right)],
 		["Bosses beaten", str(t.bosses)],
-		["Gold earned", str(t.gold)],
+		["Gold earned", GameData.short(t.gold)],
 		["Words learned", str(DeckLibrary.all().keys().reduce(func(sum: int, id: String) -> int: return sum + _learned_count(id), 0))],
 	]
 	for tile in tiles:
@@ -1239,7 +1319,7 @@ func _build_profile() -> void:
 		var name_label := UIKit.label(deck.name, 24)
 		UIKit.expand(name_label)
 		h.add_child(name_label)
-		h.add_child(UIKit.label("%d/%d words   best %d" % [_learned_count(id), _words_of(id).size(), Profile.best_wave(id)], 20, UIKit.TEXT_DIM))
+		h.add_child(UIKit.label("%d/%d words" % [_learned_count(id), _words_of(id).size()], 20, UIKit.TEXT_DIM))
 		body.add_child(row)
 
 	body.add_child(_section("Permanent perks"))
@@ -1250,7 +1330,7 @@ func _build_profile() -> void:
 			perk_lines.append("%s %d:  %s" % [GameData.PERKS[id].name, lv, GameData.perk_text(id, lv)])
 	var perks := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
 	perks.add_child(UIKit.label("\n".join(PackedStringArray(perk_lines)) if not perk_lines.is_empty()
-		else "Beat a boss (every 5th wave) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
+		else "Beat a boss (wave 5 and 10 of every level) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
 	body.add_child(perks)
 
 	body.add_child(_section("Recent runs"))
@@ -1279,14 +1359,18 @@ func _run_row(run: Dictionary) -> PanelContainer:
 	var left := UIKit.vbox(0)
 	UIKit.expand(left)
 	var answered: int = run.right + run.wrong
-	left.add_child(UIKit.label("Wave %d   Lv %d" % [run.wave, run.level], 26))
+	if run.has("stage"):
+		left.add_child(UIKit.label("Level %d   %s" % [run.stage, "Cleared" if run.cleared else "Wave %d/%d" % [run.wave, GameData.WAVES_PER_LEVEL]], 26,
+			UIKit.GOLD if run.cleared else Color.WHITE))
+	else:
+		left.add_child(UIKit.label("Wave %d   Lv %d" % [run.wave, run.level], 26))
 	left.add_child(UIKit.label("%s   %s" % [deck.name, _ago(run.time)], 18, UIKit.TEXT_DIM))
 	h.add_child(left)
 	var right := UIKit.vbox(0)
 	var acc := UIKit.label("%d%% right" % roundi(100.0 * run.right / answered) if answered > 0 else "-", 22)
 	acc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(acc)
-	var loot := UIKit.label("+%d gold  +%d gear" % [run.get("gold", 0), run.get("loot", 0)], 20, UIKit.GOLD)
+	var loot := UIKit.label("+%s gold  +%d gear" % [GameData.short(run.get("gold", 0)), run.get("loot", 0)], 20, UIKit.GOLD)
 	loot.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(loot)
 	h.add_child(right)
