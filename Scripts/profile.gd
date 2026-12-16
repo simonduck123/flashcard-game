@@ -31,7 +31,8 @@ var _next_uid := 1
 var history: Array = []
 ## deck id -> best wave reached
 var best := {}
-var totals := {"runs": 0, "right": 0, "wrong": 0, "loot": 0, "gold": 0, "chests": 0, "merges": 0, "bosses": 0}
+const NEW_TOTALS := {"runs": 0, "right": 0, "wrong": 0, "loot": 0, "gold": 0, "chests": 0, "merges": 0, "bosses": 0}
+var totals := NEW_TOTALS.duplicate()
 var settings := {"volume": 0.8, "vibration": true, "speed": 1.0}
 
 
@@ -57,8 +58,9 @@ func load_profile() -> void:
 	_next_uid = file.get_value("bag", "next_uid", 1)
 	history = file.get_value("runs", "history", [])
 	best = file.get_value("runs", "best", {})
-	var saved_totals: Dictionary = file.get_value("runs", "totals", {})
-	totals.merge(saved_totals, true)
+	# Start from zero so a reset doesn't keep the old numbers in memory.
+	totals = NEW_TOTALS.duplicate()
+	totals.merge(file.get_value("runs", "totals", {}), true)
 	var saved_settings: Dictionary = file.get_value("settings", "values", {})
 	settings.merge(saved_settings, true)
 	# Drop anything that no longer exists after an update.
@@ -339,10 +341,13 @@ func vibrate(ms := 40) -> void:
 		Input.vibrate_handheld(ms)
 
 
-## Wipes the profile, word stats and permanent perks.
+## Wipes the profile, word stats and permanent perks. Sound, speed and
+## vibration settings are kept.
 func reset_all() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(WordProgress.PATH))
+	var kept_settings := settings.duplicate()
 	load_profile()
+	settings = kept_settings
+	save()
 	apply_settings()
-	changed.emit()
