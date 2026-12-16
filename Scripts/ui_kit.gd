@@ -131,7 +131,22 @@ static func scroller(content: Control) -> ScrollContainer:
 	s.scroll_deadzone = 12
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.add_child(content)
+	# Screens fill the list after this call, so wait a moment before
+	# letting drags through the cards they add.
+	_let_drags_through.call_deferred(content)
 	return s
+
+
+## Cards (PanelContainers) swallow touches by default, so a swipe that
+## starts on one never reaches the list and the screen won't scroll. Let
+## them pass the touch on. Buttons and text fields keep their own handling.
+static func _let_drags_through(node: Node) -> void:
+	if not is_instance_valid(node):
+		return
+	if node is PanelContainer and (node as Control).mouse_filter == Control.MOUSE_FILTER_STOP:
+		(node as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+	for child in node.get_children():
+		_let_drags_through(child)
 
 
 ## A gold counter pill.
