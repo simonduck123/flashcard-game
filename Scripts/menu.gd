@@ -42,6 +42,13 @@ func _ready() -> void:
 		var stat := "atk" if Profile.training_cost("atk") <= Profile.training_cost("hp") else "hp"
 		while Profile.train(stat):
 			stat = "atk" if Profile.training_cost("atk") <= Profile.training_cost("hp") else "hp"
+		# Merge gear and wear the best piece in every slot.
+		Profile.merge_all()
+		for p in Profile.bag:
+			var slot: String = Equipment.ITEMS[p.id].slot
+			var worn := Profile.piece(Profile.equipped.get(slot, -1))
+			if worn.is_empty() or p.tier > worn.tier:
+				Profile.equip(p.uid)
 		start_run.call_deferred()
 		return
 	set_anchors_preset(Control.PRESET_FULL_RECT)

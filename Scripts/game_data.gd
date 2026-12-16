@@ -246,16 +246,19 @@ static func load_deck(path: String) -> Array[Dictionary]:
 const MAX_LEVEL := 1000
 const WAVES_PER_LEVEL := 10
 ## How much stronger (HP and attack) enemies are on each level. Two parts:
-## a quick early climb that soaks up the perks and gear a new player picks
-## up in their first few dozen levels (it levels off at 3x), and a slow
-## steady growth of 1.15% per level that training has to keep up with.
-## Level 1: x1, 10: x1.8, 50: x4.8, 100: x9.2, 500: x900, 1000: x274K.
-const LEVEL_GROWTH := 1.0115
-## Enemies on level 1 compared with the old endless mode. Above 1 so the
-## very first levels are a real fight.
-const BASE_DIFFICULTY := 1.4
-const EARLY_CLIMB := 2.0
-const EARLY_LEVELS := 25.0
+## an early climb that soaks up the perks and gear a player collects over
+## the first hundred or so levels (it levels off at 7x), and a steady
+## growth of 2.5% per level that training keeps up with.
+## Level 1: x1, 10: x2.3, 50: x15, 100: x67, 200: x920, 500: x1.6M.
+## Tuned with the autoplay bot (85% right, random picks, best gear worn,
+## all gold on training): it wins ~90% of levels 1-40, ~65-80% after that,
+## slowly getting harder; lucky gear drops can push that up to ~100%.
+const LEVEL_GROWTH := 1.025
+## Enemies on level 1 compared with the old endless mode. A bit below 1 so
+## the first levels are friendly.
+const BASE_DIFFICULTY := 0.9
+const EARLY_CLIMB := 6.0
+const EARLY_LEVELS := 60.0
 
 
 static func level_mult(level: int) -> float:
@@ -271,13 +274,18 @@ static func level_gold_mult(level: int) -> float:
 ## --- Training -------------------------------------------------------------
 ## Gold buys training levels that last forever and never stop. This is how
 ## the hero keeps up with levels in the hundreds, where gear and perks are
-## long maxed out. Each level multiplies the stat by `step`, and costs a bit
-## more than the last, roughly in step with the gold higher levels pay.
+## long maxed out. Each level multiplies the stat by TRAINING_STEP and costs
+## a bit more than the last.
 const TRAINING := {
 	"atk": {"name": "Strength", "desc": "+3% ATK in every run, for good", "color": Color(0.86, 0.26, 0.2)},
 	"hp": {"name": "Vitality", "desc": "+3% max HP and shield in every run, for good", "color": Color(0.22, 0.72, 0.4)},
 }
 const TRAINING_STEP := 1.03
+## Each training level costs this much more than the last. A little faster
+## than TRAINING_STEP and the gold growth, so the levels slowly pull ahead of
+## the hero: the game gets a bit harder the further you go, and lucky gear
+## drops can make up the difference.
+const TRAINING_COST_GROWTH := 1.0305
 const TRAINING_BASE_COST := 2000.0
 
 
@@ -287,7 +295,7 @@ static func training_mult(training_level: int) -> float:
 
 ## Gold for the next training level when you are at `training_level`.
 static func training_cost(training_level: int) -> int:
-	return roundi(TRAINING_BASE_COST * pow(TRAINING_STEP, training_level))
+	return roundi(TRAINING_BASE_COST * pow(TRAINING_COST_GROWTH, training_level))
 
 
 ## Big numbers in short form: 950, 12.3K, 4.5M, 1.2B.
