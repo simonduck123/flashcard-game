@@ -11,9 +11,15 @@ extends Node2D
 ## blessing that changes how words are asked, and the starting words are
 ## the ones you have seen least lately, so no two runs feel the same.
 ##
+## A run is one global level (see GameData.level_mult): 10 waves, with a
+## boss on wave 5 and wave 10. Beat the last boss to unlock the next level.
+## The level is the same whatever deck you play.
+##
 ## The deck, the hero's look and gear come from the Profile autoload, set
 ## up on the start menu. Gear adds stats, pets act every few right answers,
-## every cleared wave pays gold, and every run drops new gear.
+## every cleared wave pays gold, and every run drops new gear. Training
+## (bought with gold) multiplies ATK and HP, so the hero keeps up with
+## higher levels.
 
 const MENU_SCENE := "res://Scenes/Menu.tscn"
 const START_DECK := 8
@@ -26,6 +32,9 @@ const CHAIN_STEP := 0.25
 const QUICK_TIME := 2.5
 const ATK_PER_LEVEL := 2
 const WAVE_HEAL := 0.1
+## Bonus gold for beating a level the first time (times the level's gold
+## multiplier).
+const FIRST_CLEAR_GOLD := 200
 const WEAPON_NOTE := "Weapons fire by themselves. ATK is the number at the top right."
 const ARTICLES := ["der ", "die ", "das ", "el ", "la ", "los ", "las ", "de ", "het "]
 
@@ -40,6 +49,12 @@ var level := 1
 var xp := 0
 var atk := BASE_ATK
 var wave := 1
+var stage := 1                          # the global level being played
+var cleared := false
+## Training multipliers. Every flat ATK, HP or shield bonus is scaled by
+## these, so they stay worth having on high levels.
+var atk_scale := 1.0
+var hp_scale := 1.0
 var streak := 0
 var best_streak := 0
 var last_type := ""
@@ -91,8 +106,20 @@ func _ready() -> void:
 	randomize()
 	autoplay = OS.get_cmdline_user_args().has("--autoplay")
 	ChoicePanel.autoplay = autoplay
+	if OS.get_cmdline_user_args().has("--fast"):
+		# Testing aid: run the game 30 times faster, for balance checks.
+		Engine.time_scale = 30.0
 	get_tree().quit_on_go_back = false
 	deck_id = Profile.deck_id
+	stage = Profile.level
+	var args := OS.get_cmdline_user_args()
+	for arg in args:
+		if arg.begins_with("--level="):
+			# Testing aid: play a given level.
+			stage = clampi(int(arg.trim_prefix("--level=")), 1, GameData.MAX_LEVEL)
+	atk_scale = Profile.training_mult("atk")
+	hp_scale = Profile.training_mult("hp")
+	track.level_mult = GameData.level_mult(stage)
 	language = Profile.deck().language
 	gear = Profile.gear_stats()
 	pet = Profile.pet()
@@ -132,8 +159,7 @@ func _start_run() -> void:
 		var b: Dictionary = GameData.BLESSINGS[id]
 		return {"title": b.name, "body": b.desc, "color": b.color, "tag": "BLESSING"})
 	var subtitle := "%s\nPick a blessing for this run" % Profile.deck().name
-	if Profile.best_wave(deck_id) > 0:
-		subtitle += "\nBest so far: wave %d" % Profile.best_wave(deck_id)
+	subtitle += "\n%d waves, bosses on wave %d and %d" % [GameData.WAVES_PER_LEVEL, GameData.BOSS_EVERY, GameData.WAVES_PER_LEVEL]
 	var perk_names: Array[String] = []
 	for id in GameData.PERKS:
 		if progress.perk_level(id) > 0:
@@ -141,14 +167,15 @@ func _start_run() -> void:
 			_apply_perk(id, progress.perk_level(id))
 	if not perk_names.is_empty():
 		subtitle += "\nPermanent perks: " + ", ".join(PackedStringArray(perk_names))
-	blessing_id = ids[await choice.ask("Run %d" % progress.run_count(), subtitle, options)]
+	_apply_training()
+	blessing_id = ids[await choice.ask("Level %d" % stage, subtitle, options)]
 
 	var start_size := START_DECK
 	match blessing_id:
 		"classic":
 			pending_levels += 1
 		"glass":
-			track.player.max_hp -= 40
+			track.player.max_hp -= roundi(40 * hp_scale)
 			track.player.hp = track.player.max_hp
 		"fire":
 			abilities["kindling"] = 1
@@ -195,15 +222,20 @@ func _make_card(source: Dictionary) -> Dictionary:
 
 func _start_wave() -> void:
 	track.spawn_wave(wave, 1 if blessing_id == "speed" else 0)
-	var start_shield := int(GameData.ability_value("iron", abilities.get("iron", 0)) + perk_value("armor") + gear_value("shield"))
+	var start_shield := roundi((GameData.ability_value("iron", abilities.get("iron", 0)) + perk_value("armor") + gear_value("shield")) * hp_scale)
 	if start_shield > 0:
 		track.player.add_shield(start_shield)
-	if wave % GameData.BOSS_EVERY == 0:
+	if autoplay:
+		print("WAVE %d/%d  level %d  hp %d/%d  atk %d" % [wave, GameData.WAVES_PER_LEVEL, stage, track.player.hp, track.player.max_hp, atk])
+	if wave == GameData.WAVES_PER_LEVEL:
+		Sfx.play("boss")
+		_announce("FINAL BOSS", Color(1, 0.4, 0.3))
+	elif wave % GameData.BOSS_EVERY == 0:
 		Sfx.play("boss")
 		_announce("BOSS WAVE", Color(1, 0.4, 0.3))
 	else:
 		Sfx.play("wave")
-		_announce("Wave %d" % wave, Color.WHITE)
+		_announce("Wave %d/%d" % [wave, GameData.WAVES_PER_LEVEL], Color.WHITE)
 	_update_hud()
 
 
@@ -536,7 +568,7 @@ func _on_enemy_killed(enemy: Fighter) -> void:
 	while xp >= xp_needed():
 		xp -= xp_needed()
 		level += 1
-		atk += ATK_PER_LEVEL
+		atk += roundi(ATK_PER_LEVEL * atk_scale)
 		pending_levels += 1
 		Sfx.play("level_up")
 		_announce("LEVEL UP!", Color(0.6, 0.9, 1))
@@ -568,7 +600,7 @@ func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void
 			atk += 3
 			continue
 		var options := offers.map(_offer_option)
-		var offer: Dictionary = offers[await choice.ask("Level %d!" % level, subtitle, options)]
+		var offer: Dictionary = offers[await choice.ask("Hero Lv %d!" % level, subtitle, options)]
 		match offer.kind:
 			"fusion":
 				weapons.fuse(offer.id)
@@ -579,7 +611,7 @@ func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void
 			_:
 				abilities[offer.id] = abilities.get(offer.id, 0) + 1
 				if offer.id == "vitality":
-					var gain := int(GameData.ability_value("vitality", abilities[offer.id]))
+					var gain := roundi(GameData.ability_value("vitality", abilities[offer.id]) * hp_scale)
 					track.player.max_hp += gain
 					track.player.heal(gain)
 		_update_hud()
@@ -697,16 +729,19 @@ func _relic_pick() -> void:
 func _wave_clear() -> void:
 	await get_tree().create_timer(0.5).timeout
 	track.player.heal(roundi(track.player.max_hp * (WAVE_HEAL + (perk_value("recovery") + gear_value("heal")) / 100.0)))
-	var wave_gold := Equipment.wave_gold(wave)
+	var wave_gold := roundi(Equipment.wave_gold(wave) * GameData.level_gold_mult(stage))
 	gold += wave_gold
 	Sfx.play("coins")
-	_announce("+%d gold" % wave_gold, UIKit.GOLD)
+	_announce("+%s gold" % GameData.short(wave_gold), UIKit.GOLD)
 	_update_hud()
 	if wave % GameData.BOSS_EVERY == 0:
 		bosses_beaten += 1
 		await _relic_pick()
 	if wave % GameData.BOSS_EVERY == 0:
 		await _perk_pick()
+	if wave >= GameData.WAVES_PER_LEVEL:
+		await _level_cleared()
+		return
 	await _new_word_pick()
 	wave += 1
 	_start_wave()
@@ -763,9 +798,18 @@ func _perk_pick() -> void:
 			"note": "You keep this in every future run." if have == 0 else "Total after this: " + GameData.perk_text(id, have + 1)})
 	var id: String = ids[await choice.ask("Boss reward", "Pick a permanent perk. It stays forever, in every future run.", options)]
 	progress.add_perk(id)
-	_apply_perk(id, 1)
+	_apply_new_perk(id)
 	_announce("%s +1" % GameData.PERKS[id].name, GameData.PERKS[id].color)
 	_update_hud()
+
+
+## Training multiplies everything the hero starts the run with.
+func _apply_training() -> void:
+	atk = roundi(atk * atk_scale)
+	var hp := roundi(track.player.max_hp * hp_scale)
+	track.player.max_hp = hp
+	track.player.hp = hp
+	track.player.queue_redraw()
 
 
 ## Applies `levels` of a perk to the current run. XP, shield, healing and
@@ -781,6 +825,20 @@ func _apply_perk(id: String, levels: int) -> void:
 			atk += amount
 
 
+## A perk picked mid-run: like _apply_perk, but scaled by training, since the
+## run's starting stats already were.
+func _apply_new_perk(id: String) -> void:
+	var amount: float = GameData.PERKS[id].value
+	match id:
+		"tough":
+			var gain := roundi(amount * hp_scale)
+			track.player.max_hp += gain
+			track.player.hp += gain
+			track.player.queue_redraw()
+		"might":
+			atk += roundi(amount * atk_scale)
+
+
 ## A stat from equipped gear, e.g. "crit" or "xp".
 func gear_value(key: String) -> float:
 	return float(gear.get(key, 0))
@@ -788,6 +846,19 @@ func gear_value(key: String) -> float:
 
 func perk_value(id: String) -> float:
 	return float(GameData.PERKS[id].value * progress.perk_level(id))
+
+
+## The last boss of the level is down: the next level unlocks.
+func _level_cleared() -> void:
+	cleared = true
+	run_over = true
+	_pause_button.visible = false
+	Sfx.play("reward")
+	track.fx.flash(UIKit.GOLD)
+	_announce("LEVEL %d CLEARED!" % stage, UIKit.GOLD)
+	await get_tree().create_timer(1.6).timeout
+	_finish_run()
+	get_tree().change_scene_to_file(MENU_SCENE)
 
 
 func _game_over() -> void:
@@ -803,12 +874,18 @@ func _game_over() -> void:
 ## Saves the run to the profile and hands out gear. Returns the new pieces.
 ## The menu then opens on the rewards screen.
 func _finish_run() -> Array:
+	if autoplay:
+		print("RUN_END level=%d cleared=%s wave=%d hero_lv=%d" % [stage, cleared, wave, level])
+		if OS.get_cmdline_user_args().has("--once"):
+			get_tree().quit()
 	progress.finish_run(wave)
-	var old_best := Profile.best_wave(deck_id)
-	var loot := Profile.finish_run(deck_id, wave, right_total, wrong_total, level, bosses_beaten, gold)
+	if cleared and stage == Profile.level:
+		# The first clear of a level pays a bonus: half a level's gold again.
+		gold += roundi(GameData.level_gold_mult(stage) * FIRST_CLEAR_GOLD)
+	var loot := Profile.finish_run(deck_id, stage, cleared, wave, right_total, wrong_total, level, bosses_beaten, gold)
 	var review := missed.slice(0, 6).map(func(w: String) -> String:
 		return "%s = %s" % [w, all_cards.filter(func(c: Dictionary) -> bool: return c.word == w)[0].translation])
-	Profile.last_run = {"deck": deck_id, "wave": wave, "best": maxi(old_best, wave), "new_best": wave > old_best,
+	Profile.last_run = {"deck": deck_id, "stage": stage, "cleared": cleared, "wave": wave,
 		"right": right_total, "wrong": wrong_total, "streak": best_streak, "level": level,
 		"gold": gold, "loot": loot, "missed": review}
 	return loot
@@ -922,7 +999,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _build_ui() -> void:
-	_wave_label = SwipeCard.label("", 30, Color.WHITE)
+	_wave_label = SwipeCard.label("", 28, Color.WHITE)
 	ui.add_child(_wave_label)
 	_level_label = SwipeCard.label("", 24, Color(0.7, 0.9, 1))
 	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1013,8 +1090,8 @@ func _layout() -> void:
 	_level_label.size = Vector2(screen.x, 30)
 	_pause_button.position = Vector2(screen.x - 64 - margin, 12)
 	_pause_button.size = Vector2(64, 56)
-	_atk_label.position = Vector2(screen.x - 220 - margin - 80, 22)
-	_atk_label.size = Vector2(220, 30)
+	_atk_label.position = Vector2(screen.x - 300 - margin - 80, 22)
+	_atk_label.size = Vector2(300, 30)
 	_xp_bar.position = Vector2(margin, 64)
 	_xp_bar.size = Vector2(screen.x - margin * 2, 14)
 	_skills.position = Vector2(margin, 92)
@@ -1064,9 +1141,10 @@ func _update_ghosts() -> void:
 
 
 func _update_hud() -> void:
-	_wave_label.text = "Wave %d" % wave
-	_level_label.text = "Lv %d" % level
-	_atk_label.text = "ATK %d" % atk
+	_wave_label.text = "Level %d   Wave %d/%d" % [stage, wave, GameData.WAVES_PER_LEVEL]
+	# The hero's level in this run sits with ATK, away from the global level.
+	_level_label.text = ""
+	_atk_label.text = "Hero Lv %d   ATK %s" % [level, GameData.short(atk)]
 	_xp_bar.max_value = xp_needed()
 	_xp_bar.value = xp
 	for chip in _skills.get_children():
