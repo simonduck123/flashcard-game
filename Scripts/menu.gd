@@ -790,7 +790,7 @@ func _build_hero() -> void:
 	for p in spare:
 		grid.add_child(_gear_tile(p, Equipment.ITEMS[p.id].slot, BAG_SIZE))
 	body.add_child(grid)
-	var how := UIKit.label("Gear drops at the end of every run, and bosses drop better gear. Collect 3 of the same item at the same tier to merge them into the next tier: Common, Rare, Epic, Legendary, Mythic.", 18, UIKit.TEXT_DIM, true)
+	var how := UIKit.label("Gear drops at the end of every run, and bosses drop better gear. Collect 3 of the same item at the same tier to merge them into the next tier: %s." % Equipment.tier_list(), 18, UIKit.TEXT_DIM, true)
 	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(how)
 
@@ -829,7 +829,13 @@ func _gear_tile(p: Dictionary, slot: String, size: float, tappable := true) -> C
 	tile.custom_minimum_size = Vector2(size, size)
 	tile.mouse_filter = Control.MOUSE_FILTER_PASS
 	tile.clip_contents = true
-	tile.add_theme_stylebox_override("panel", UIKit.style(color.darkened(0.6), 18, color, 4, 0))
+	var tile_style := UIKit.style(color.darkened(0.6), 18, color, 4, 0)
+	if p.tier >= Equipment.SHINY_TIER:
+		# Legendary and up glow, more the higher the tier.
+		tile_style.shadow_color = Color(color, 0.55)
+		tile_style.shadow_size = 6 + (p.tier - Equipment.SHINY_TIER) * 3
+		tile_style.set_border_width_all(5)
+	tile.add_theme_stylebox_override("panel", tile_style)
 	tile.add_child(_gear_icon(p.id, slot, size))
 	var tier := UIKit.label(Equipment.tier_name(p.tier), 15, color.lightened(0.35))
 	tier.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1169,14 +1175,19 @@ func _loot_grid(pieces: Array) -> GridContainer:
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
 	for p in pieces:
-		var cell := UIKit.vbox(4)
-		cell.add_child(_gear_tile(p, Equipment.ITEMS[p.id].slot, 132, false))
-		var name_label := UIKit.label(Equipment.ITEMS[p.id].name, 16, Color(1, 1, 1, 0.8), true)
-		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_label.custom_minimum_size.x = 132
-		cell.add_child(name_label)
-		grid.add_child(cell)
+		grid.add_child(_loot_cell(p))
 	return grid
+
+
+## One gear tile with the item name under it.
+func _loot_cell(p: Dictionary) -> VBoxContainer:
+	var cell := UIKit.vbox(4)
+	cell.add_child(_gear_tile(p, Equipment.ITEMS[p.id].slot, 132, false))
+	var name_label := UIKit.label(Equipment.ITEMS[p.id].name, 16, Color(1, 1, 1, 0.8), true)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.custom_minimum_size.x = 132
+	cell.add_child(name_label)
+	return cell
 
 
 # --- Store ----------------------------------------------------------------
@@ -1216,9 +1227,8 @@ func _chest_card(id: String) -> PanelContainer:
 		var loot := Profile.open_chest(id)
 		if loot.is_empty():
 			return
-		Sfx.play("reward")
 		show_screen("store")
-		_show_chest_loot(chest, loot))
+		_open_chest_animated(chest, loot))
 	text.add_child(buy)
 	row.add_child(text)
 	return c
@@ -1244,33 +1254,13 @@ func _chest_icon(color: Color, size: float) -> Control:
 	return icon
 
 
-func _show_chest_loot(chest: Dictionary, loot: Array) -> void:
-	var box := _popup()
-	var t := UIKit.label(chest.name, 40, chest.color.lightened(0.3))
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(t)
-	var sub := UIKit.label("You got:", 22, UIKit.TEXT_DIM)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(sub)
-	var holder := CenterContainer.new()
-	var grid := _loot_grid(loot)
-	grid.columns = mini(4, loot.size())
-	holder.add_child(grid)
-	box.add_child(holder)
-	var best := 0
-	for p in loot:
-		best = maxi(best, p.tier)
-	if best >= 2:
-		var wow := UIKit.label("%s!" % Equipment.tier_name(best).to_upper(), 30, Equipment.tier_color(best).lightened(0.2))
-		wow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(wow)
-	if Profile.merges_ready() > 0:
-		var hint := UIKit.label("You have gear ready to merge on the Hero screen.", 18, UIKit.GREEN.lightened(0.3), true)
-		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(hint)
-	var ok := UIKit.button("Nice!", UIKit.BLUE, 28, 76)
-	ok.pressed.connect(_close_popups)
-	box.add_child(ok)
+## Plays the chest drop and tap-to-open animation, then shows the loot.
+func _open_chest_animated(chest: Dictionary, loot: Array) -> void:
+	var anim := ChestOpening.new()
+	anim.name = "PopupChest"
+	anim.setup(chest, loot, _loot_cell)
+	anim.finished.connect(anim.queue_free)
+	add_child(anim)
 
 
 func _avatar_circle(size: int, color: Color) -> Texture2D:

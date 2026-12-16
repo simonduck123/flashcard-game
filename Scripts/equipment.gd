@@ -19,8 +19,13 @@ const TIERS := [
 	{"name": "Epic", "color": Color(0.72, 0.4, 1.0), "mult": 2.5},
 	{"name": "Legendary", "color": Color(1.0, 0.72, 0.2), "mult": 3.8},
 	{"name": "Mythic", "color": Color(1.0, 0.3, 0.3), "mult": 5.5},
+	{"name": "Ancient", "color": Color(0.2, 0.92, 0.72), "mult": 8.0},
+	{"name": "Divine", "color": Color(1.0, 0.45, 0.85), "mult": 11.5},
+	{"name": "Cosmic", "color": Color(0.55, 0.92, 1.0), "mult": 16.5},
 ]
-const MAX_TIER := 4
+const MAX_TIER := 7
+## From this tier up, gear glows (tiles, chest openings).
+const SHINY_TIER := 3
 const MERGE_COUNT := 3
 
 const STAT_TEXT := {
@@ -81,7 +86,9 @@ const CHESTS := {
 	"silver": {"name": "Silver Chest", "price": 400, "count": 3, "color": Color(0.72, 0.76, 0.82),
 		"weights": {"0": 45, "1": 45, "2": 9, "3": 1}},
 	"golden": {"name": "Golden Chest", "price": 1500, "count": 5, "color": Color(1.0, 0.78, 0.25),
-		"weights": {"1": 60, "2": 32, "3": 8}},
+		"weights": {"1": 58, "2": 32, "3": 9, "4": 1}},
+	"diamond": {"name": "Diamond Chest", "price": 6000, "count": 6, "color": Color(0.45, 0.88, 1.0),
+		"weights": {"2": 55, "3": 33, "4": 10, "5": 2}},
 }
 
 ## Body colors for the profile screen.
@@ -99,6 +106,11 @@ static func tier_name(tier: int) -> String:
 	return TIERS[clampi(tier, 0, MAX_TIER)].name
 
 
+## Every tier name in order, for help text: "Common, Rare, ... Cosmic".
+static func tier_list() -> String:
+	return ", ".join(PackedStringArray(TIERS.map(func(t: Dictionary) -> String: return t.name)))
+
+
 ## The item's stats at a tier.
 static func stats_of(id: String, tier: int) -> Dictionary:
 	var mult: float = TIERS[clampi(tier, 0, MAX_TIER)].mult
@@ -109,13 +121,15 @@ static func stats_of(id: String, tier: int) -> Dictionary:
 
 
 ## The pet's ability at a tier: power grows, and it acts one answer sooner
-## from Legendary up.
+## from Legendary up, and one more from Divine up.
 static func pet_of(id: String, tier: int) -> Dictionary:
 	if not ITEMS[id].has("pet"):
 		return {}
 	var pet: Dictionary = ITEMS[id].pet.duplicate()
 	pet.power = roundi(pet.power * TIERS[clampi(tier, 0, MAX_TIER)].mult)
 	if tier >= 3:
+		pet.every = maxi(2, pet.every - 1)
+	if tier >= 6:
 		pet.every = maxi(2, pet.every - 1)
 	return pet
 
