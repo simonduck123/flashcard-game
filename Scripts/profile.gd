@@ -227,10 +227,11 @@ func merges_ready() -> int:
 
 # --- Runs -----------------------------------------------------------------
 
-## How many gear drops a run gives: one per two waves reached (at least
-## one), and one better drop per boss.
-static func run_drops(wave: int) -> int:
-	return maxi(1, wave / 2)
+## How many gear drops a run gives: one, plus one better drop per boss.
+## Kept low so gear fills in slowly over hundreds of levels, and a lucky
+## drop is a real boost.
+static func run_drops(_wave: int) -> int:
+	return 1
 
 
 ## Stores a finished run and hands out its gear. Returns the new pieces.
