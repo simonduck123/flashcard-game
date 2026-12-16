@@ -6,8 +6,8 @@ extends Node2D
 ## (or tap it) and the card's effect fires at the enemies: strike, sweep,
 ## fire and so on. Right answers in a row build a streak multiplier, and
 ## the same card type twice in a row is a chain. Enemies count down and hit
-## back. Kills give XP, every level up offers a new or upgraded ability, and
-## every cleared wave lets you pick a new word card. Each run starts with a
+## back. Kills give XP, and every level up offers a new or upgraded
+## ability plus a new word card. Each run starts with a
 ## blessing that changes how words are asked, and the starting words are
 ## the ones you have seen least lately, so no two runs feel the same.
 ##
@@ -169,7 +169,7 @@ func _start_run() -> void:
 		weapons.owned = {"sky_lightning": 3, "chain_bolt": 3}
 		pending_levels += 1
 	if pending_levels > 0:
-		await _level_up_picks("A free skill to start")
+		await _level_up_picks("A free skill to start", false)
 	_start_wave()
 	_next_card()
 
@@ -556,12 +556,16 @@ func xp_needed() -> int:
 	return 15 + 10 * (level - 1)
 
 
-func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void:
+## Each level gained gives a weapon or skill pick, then a new word.
+## The free skill at the start of a run passes `with_word = false`.
+func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade", with_word := true) -> void:
 	while pending_levels > 0:
 		pending_levels -= 1
 		var offers := _level_offers(4 if relics.has("lucky") else 3)
 		if offers.is_empty():
 			atk += 3
+			if with_word:
+				await _new_word_pick()
 			continue
 		var options := offers.map(_offer_option)
 		var offer: Dictionary = offers[await choice.ask("Level %d!" % level, subtitle, options)]
@@ -579,6 +583,8 @@ func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void
 					track.player.max_hp += gain
 					track.player.heal(gain)
 		_update_hud()
+		if with_word:
+			await _new_word_pick()
 
 
 ## What a level up can offer: a ready fusion first, then a mix of weapons
@@ -689,7 +695,7 @@ func _relic_pick() -> void:
 	_update_hud()
 
 
-## A wave is beaten: heal a little, pick a new card, and the next wave comes.
+## A wave is beaten: heal a little, collect gold, and the next wave comes.
 func _wave_clear() -> void:
 	await get_tree().create_timer(0.5).timeout
 	track.player.heal(roundi(track.player.max_hp * (WAVE_HEAL + (perk_value("recovery") + gear_value("heal")) / 100.0)))
@@ -703,12 +709,11 @@ func _wave_clear() -> void:
 		await _relic_pick()
 	if wave % GameData.BOSS_EVERY == 0:
 		await _perk_pick()
-	await _new_word_pick()
 	wave += 1
 	_start_wave()
 
 
-## Every cleared wave teaches one new word. You choose what kind of card
+## Every level up teaches one new word. You choose what kind of card
 ## it becomes. Once every word is in the deck, you level up a card instead.
 func _new_word_pick() -> void:
 	var fresh := progress.take_fresh(pool, 1)
@@ -720,13 +725,10 @@ func _new_word_pick() -> void:
 			var type: Dictionary = GameData.CARD_TYPES[c.type]
 			return {"title": c.word, "big": true, "tag": "%s  Lv %d > %d" % [type.name, c.power, c.power + 1],
 				"body": "means \"%s\"" % c.translation, "note": "This card gets 50% stronger.", "color": type.color})
-		var upgraded: Dictionary = picks[await choice.ask("Wave %d cleared!" % wave, "You know every word in the deck. Pick a card to level up.", upgrade_options)]
+		var upgraded: Dictionary = picks[await choice.ask("Level %d!" % level, "You know every word in the deck. Pick a card to level up.", upgrade_options)]
 		upgraded.power += 1
 		return
 	var card: Dictionary = fresh[0].duplicate()
-	# The word after a boss comes one level stronger.
-	if wave % GameData.BOSS_EVERY == 0:
-		card.power += 1
 	var types: Array = GameData.CARD_TYPES.keys()
 	types.shuffle()
 	types = types.slice(0, 3)
