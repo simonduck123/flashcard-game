@@ -349,8 +349,9 @@ func _level_card() -> PanelContainer:
 	bar.add_theme_stylebox_override("background", UIKit.style(Color(0, 0, 0, 0.4), 6, Color.TRANSPARENT, 0, 0))
 	bar.add_theme_stylebox_override("fill", UIKit.style(UIKit.RED, 6, Color.TRANSPARENT, 0, 0))
 	box.add_child(bar)
-	box.add_child(UIKit.label("%d waves with a boss on wave %d and %d. Enemies x%s stronger than level 1." % [
-		GameData.WAVES_PER_LEVEL, GameData.BOSS_EVERY, GameData.WAVES_PER_LEVEL,
+	box.add_child(UIKit.label("Rounds %d-%d, a boss every %d rounds. Beating a boss heals %d%%. Enemies x%s stronger than level 1." % [
+		GameData.global_round(Profile.level, 1), GameData.global_round(Profile.level, GameData.ROUNDS_PER_LEVEL),
+		GameData.BOSS_EVERY, roundi(GameData.BOSS_HEAL * 100),
 		_mult_text(GameData.level_mult(Profile.level) / GameData.level_mult(1))], 20, Color(1, 1, 1, 0.8), true))
 	return c
 
@@ -1286,7 +1287,7 @@ func _build_rewards() -> void:
 	title.add_theme_constant_override("outline_size", 12)
 	body.add_child(title)
 	var sub := UIKit.label("%s   Level %d is next" % [deck.name, Profile.level] if won
-		else "%s   Level %d, reached wave %d of %d" % [deck.name, run.stage, run.wave, GameData.WAVES_PER_LEVEL],
+		else "%s   Level %d, reached round %d of %d" % [deck.name, run.stage, GameData.global_round(run.stage, run.wave), GameData.global_round(run.stage, GameData.ROUNDS_PER_LEVEL)],
 		24, UIKit.GOLD if won else UIKit.TEXT_DIM, true)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(sub)
@@ -1384,7 +1385,7 @@ func _build_store() -> void:
 	body.add_child(UIKit.label("Chests hold random gear. Better chests hold more pieces and better tiers.", 20, UIKit.TEXT_DIM, true))
 	for id in Equipment.CHESTS:
 		body.add_child(_chest_card(id))
-	body.add_child(UIKit.label("You earn gold for every wave you clear, triple for a boss, and higher levels pay more. Gold also buys training on the Hero screen.", 18, UIKit.TEXT_DIM, true))
+	body.add_child(UIKit.label("You earn gold for every round you clear, triple for a boss, and higher levels pay more. Gold also buys training on the Hero screen.", 18, UIKit.TEXT_DIM, true))
 
 
 func _chest_card(id: String) -> PanelContainer:
@@ -1514,7 +1515,7 @@ func _build_profile() -> void:
 			perk_lines.append("%s %d:  %s" % [GameData.PERKS[id].name, lv, GameData.perk_text(id, lv)])
 	var perks := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
 	perks.add_child(UIKit.label("\n".join(PackedStringArray(perk_lines)) if not perk_lines.is_empty()
-		else "Beat a boss (wave 5 and 10 of every level) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
+		else "Beat a boss (every 5th round) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
 	body.add_child(perks)
 
 	body.add_child(_section("Recent runs"))
@@ -1544,10 +1545,10 @@ func _run_row(run: Dictionary) -> PanelContainer:
 	UIKit.expand(left)
 	var answered: int = run.right + run.wrong
 	if run.has("stage"):
-		left.add_child(UIKit.label("Level %d   %s" % [run.stage, "Cleared" if run.cleared else "Wave %d/%d" % [run.wave, GameData.WAVES_PER_LEVEL]], 26,
+		left.add_child(UIKit.label("Level %d   %s" % [run.stage, "Cleared" if run.cleared else "Round %d/%d" % [GameData.global_round(run.stage, run.wave), GameData.global_round(run.stage, GameData.ROUNDS_PER_LEVEL)]], 26,
 			UIKit.GOLD if run.cleared else Color.WHITE))
 	else:
-		left.add_child(UIKit.label("Wave %d   Lv %d" % [run.wave, run.level], 26))
+		left.add_child(UIKit.label("Round %d   Lv %d" % [run.wave, run.level], 26))
 	left.add_child(UIKit.label("%s   %s" % [deck.name, _ago(run.time)], 18, UIKit.TEXT_DIM))
 	h.add_child(left)
 	var right := UIKit.vbox(0)

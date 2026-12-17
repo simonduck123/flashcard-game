@@ -23,6 +23,8 @@ var hp_mult := 1.0
 ## How much stronger enemies are on this global level (HP and attack).
 var level_mult := 1.0
 var slow := 0
+## How many enemies the current round started with (XP is split between them).
+var wave_size := 1
 @onready var fx: Fx = Fx.new()
 var _lunge: Tween
 var _time := 0.0
@@ -41,15 +43,18 @@ func ground_y() -> float:
 	return get_viewport_rect().size.y * GROUND
 
 
-## Base HP and attack of a single enemy in `wave`.
+## Base HP and attack of a single enemy in round `wave`. A level has 20
+## rounds, so enemies grow at half the old per-round pace: round 20 is as
+## tough as round 10 was when a level had 10 rounds.
 static func wave_stats(wave: int) -> Dictionary:
-	var w := float(wave - 1)
+	var w := float(wave - 1) * 0.5
 	return {"hp": 34.0 + 13.0 * w + 1.6 * w * w, "atk": 5.0 + 1.3 * w}
 
 
-## Puts a new group of enemies on the track. Every few waves it's a boss.
+## Puts a new group of enemies on the track. Every few rounds it's a boss.
 ## `speed_bonus` makes enemies attack sooner.
 func spawn_wave(wave: int, speed_bonus := 0) -> void:
+	wave_size = 1
 	var base := wave_stats(wave)
 	base.hp *= level_mult
 	base.atk *= level_mult
@@ -60,7 +65,8 @@ func spawn_wave(wave: int, speed_bonus := 0) -> void:
 		boss.is_boss = true
 		boss.scale = BIG_SCALE
 	else:
-		var count := 1 if wave <= 1 else randi_range(1, mini(MAX_ENEMIES, 1 + wave / 2))
+		var count := 1 if wave <= 1 else randi_range(1, mini(MAX_ENEMIES, 1 + wave / 4))
+		wave_size = count
 		# Several enemies split the wave between them, with a bit extra.
 		var share := 1.0 if count == 1 else 1.25 / count
 		var kinds := GameData.ENEMIES.keys()
