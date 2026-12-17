@@ -450,7 +450,9 @@ func _miss(card: Dictionary) -> void:
 ## learning language) or gap (fill the blank in the example sentence).
 func _make_question(card: Dictionary) -> Dictionary:
 	var modes: Dictionary = GameData.QUESTION_MODES.duplicate()
-	var gap := _gap_sentence(card)
+	# Gaps only for decks that turn them on: a blank like "My sister is ___"
+	# often fits both answers, so the built in decks stick to word pairs.
+	var gap := _gap_sentence(card) if Profile.deck().get("gaps", false) else ""
 	if gap.is_empty():
 		modes.erase("gap")
 	var other := _distractor(card)

@@ -38,7 +38,7 @@ const MAX_ABILITY_LEVEL := 3
 ## How often each question style shows up. Every card rolls again, so you
 ## answer in your own language one time and in the one you're learning the
 ## next. meaning: learning to native, reverse: native to learning,
-## gap: fill the blank in an example sentence.
+## gap: fill the blank in an example sentence, only in decks with "# gaps: on".
 const QUESTION_MODES := {"meaning": 45, "reverse": 45, "gap": 10}
 
 ## Enemy looks and stats, relative to the wave's base numbers.
