@@ -7,17 +7,22 @@ extends Node2D
 ## fire and so on. Right answers in a row build a streak multiplier, and
 ## the same card type twice in a row is a chain. Enemies count down and hit
 ## back. Kills give XP, every level up offers a new or upgraded ability, and
-## every cleared wave lets you pick a new word card. Each run starts with a
+## every cleared round lets you pick a new word card. Each run starts with a
 ## blessing that changes how words are asked, and the starting words are
 ## the ones you have seen least lately, so no two runs feel the same.
 ##
-## A run is one global level (see GameData.level_mult): 10 waves, with a
-## boss on wave 5 and wave 10. Beat the last boss to unlock the next level.
-## The level is the same whatever deck you play.
+## A run is one global level (see GameData.level_mult): 20 rounds, with a
+## boss every 5th round. Beat the last boss to unlock the next level, which
+## starts at the next round of the ladder (level 2 is rounds 21-40).
+## The level is the same whatever deck you play. In code a round is a
+## "wave".
+##
+## HP only comes back after a boss (GameData.BOSS_HEAL). Shield from any
+## source falls away when the round ends.
 ##
 ## The deck, the hero's look and gear come from the Profile autoload, set
 ## up on the start menu. Gear adds stats, pets act every few right answers,
-## every cleared wave pays gold, and every run drops new gear. Training
+## every cleared round pays gold, and every run drops new gear. Training
 ## (bought with gold) multiplies ATK and HP, so the hero keeps up with
 ## higher levels.
 
@@ -30,8 +35,14 @@ const STREAK_CAP := 15
 ## Each extra card of the same type in a row adds this much.
 const CHAIN_STEP := 0.25
 const QUICK_TIME := 2.5
-const ATK_PER_LEVEL := 2
-const WAVE_HEAL := 0.1
+const ATK_PER_LEVEL := 3
+## XP for clearing a normal round (split between its enemies) and a boss.
+const ROUND_XP := 10.0
+const BOSS_XP := 30.0
+## Hero level n needs XP_BASE * XP_GROWTH^(n-1) XP. Quick at first, then
+## slower: with no XP bonus a full level of 20 rounds ends near Hero Lv 10.
+const XP_BASE := 8.0
+const XP_GROWTH := 1.35
 ## Bonus gold for beating a level the first time (times the level's gold
 ## multiplier).
 const FIRST_CLEAR_GOLD := 200
@@ -43,7 +54,6 @@ var pool: Array[Dictionary] = []        # words not in the deck yet
 var deck: Array[Dictionary] = []        # this run's cards
 var draw_pile: Array[Dictionary] = []
 var progress := WordProgress.new()
-var blessing_id := "classic"
 var abilities := {}                     # ability id -> level
 var level := 1
 var xp := 0
@@ -72,7 +82,6 @@ var resolving := true
 var autoplay := false
 var weapons: WeaponSystem
 var relics: Array[String] = []
-var phoenix_used := false
 var deck_id := GameData.DEFAULT_DECK
 var language := "German"
 var gear := {}                          # summed stats of equipped items
@@ -159,7 +168,7 @@ func _start_run() -> void:
 		var b: Dictionary = GameData.BLESSINGS[id]
 		return {"title": b.name, "body": b.desc, "color": b.color, "tag": "BLESSING", "icon": ["blessing", id]})
 	var subtitle := "%s\nPick a blessing for this run" % Profile.deck().name
-	subtitle += "\n%d waves, bosses on wave %d and %d" % [GameData.WAVES_PER_LEVEL, GameData.BOSS_EVERY, GameData.WAVES_PER_LEVEL]
+	subtitle += "\nRounds %d-%d, a boss every %d rounds" % [GameData.global_round(stage, 1), GameData.global_round(stage, GameData.ROUNDS_PER_LEVEL), GameData.BOSS_EVERY]
 	var perk_names: Array[String] = []
 	for id in GameData.PERKS:
 		if progress.perk_level(id) > 0:
@@ -168,28 +177,16 @@ func _start_run() -> void:
 	if not perk_names.is_empty():
 		subtitle += "\nPermanent perks: " + ", ".join(PackedStringArray(perk_names))
 	_apply_training()
-	blessing_id = ids[await choice.ask("Level %d" % stage, subtitle, options)]
 
-	var start_size := START_DECK
-	match blessing_id:
-		"classic":
-			pending_levels += 1
-		"glass":
-			track.player.max_hp -= roundi(40 * hp_scale)
-			track.player.hp = track.player.max_hp
-		"fire":
-			abilities["kindling"] = 1
-		"speed":
-			abilities["quick"] = 2
-		"big_deck":
-			start_size += 4
-	for card in progress.take_fresh(pool, start_size):
+	# Every run starts with one free skill.
+	pending_levels += 1
+	for card in progress.take_fresh(pool, START_DECK):
 		deck.append(_make_card(card))
 
 	# Show this run's words once before the fight, so it's a little lesson too.
 	var lines := deck.map(func(c: Dictionary) -> String: return "%s  =  %s" % [c.word, c.translation])
-	await choice.ask("Your words", "%s run. These are your cards:" % GameData.BLESSINGS[blessing_id].name,
-		[{"title": "Let's go", "body": "\n".join(PackedStringArray(lines)), "color": GameData.BLESSINGS[blessing_id].color}])
+	await choice.ask("Level %d" % stage, subtitle + "\n\nThese are your cards:",
+		[{"title": "Let's go", "body": "\n".join(PackedStringArray(lines)), "color": Color(0.5, 0.58, 0.68)}])
 	await _pick_starting_weapon()
 	if OS.get_cmdline_user_args().has("--fusion-test"):
 		# Testing aid: start with a fusion ready.
@@ -216,26 +213,28 @@ func _pick_starting_weapon() -> void:
 ## A copy of a CSV card for this run, with a random type.
 func _make_card(source: Dictionary) -> Dictionary:
 	var card := source.duplicate()
-	card["type"] = GameData.random_card_type("fire" if blessing_id == "fire" else "")
+	card["type"] = GameData.random_card_type()
 	return card
 
 
 func _start_wave() -> void:
 	track.spawn_wave(wave, 1 if blessing_id == "speed" else 0)
+	# Shield never carries over: what's left from the last round falls away.
+	track.player.clear_shield()
 	var start_shield := roundi((GameData.ability_value("iron", abilities.get("iron", 0)) + perk_value("armor") + gear_value("shield")) * hp_scale)
 	if start_shield > 0:
 		track.player.add_shield(start_shield)
 	if autoplay:
-		print("WAVE %d/%d  level %d  hp %d/%d  atk %d" % [wave, GameData.WAVES_PER_LEVEL, stage, track.player.hp, track.player.max_hp, atk])
-	if wave == GameData.WAVES_PER_LEVEL:
+		print("WAVE %d/%d  level %d  hp %d/%d  atk %d  hero_lv %d" % [wave, GameData.ROUNDS_PER_LEVEL, stage, track.player.hp, track.player.max_hp, atk, level])
+	if wave == GameData.ROUNDS_PER_LEVEL:
 		Sfx.play("boss")
 		_announce("FINAL BOSS", Color(1, 0.4, 0.3))
 	elif wave % GameData.BOSS_EVERY == 0:
 		Sfx.play("boss")
-		_announce("BOSS WAVE", Color(1, 0.4, 0.3))
+		_announce("BOSS ROUND", Color(1, 0.4, 0.3))
 	else:
 		Sfx.play("wave")
-		_announce("Wave %d/%d" % [wave, GameData.WAVES_PER_LEVEL], Color.WHITE)
+		_announce("Round %d" % GameData.global_round(stage, wave), Color.WHITE)
 	_update_hud()
 
 
@@ -304,22 +303,13 @@ func _answer(side: int) -> void:
 	await weapons.after_card(correct, card)
 	if not track.living().is_empty():
 		await get_tree().create_timer(0.2).timeout
-		var ticks := 2 if not correct and blessing_id != "big_deck" else 1
+		var ticks := 2 if not correct else 1
 		await track.enemy_phase(ticks)
-	if not track.player.is_alive() and relics.has("phoenix") and not phoenix_used:
-		phoenix_used = true
-		await get_tree().create_timer(0.5).timeout
-		track.player.hp = track.player.max_hp
-		track.player.modulate = Color.WHITE
-		track.player.queue_redraw()
-		track.fx.ring(track.player.center(), Color(1, 0.6, 0.2), 120)
-		Sfx.play("reward")
-		_announce("PHOENIX REBIRTH", Color(1, 0.6, 0.2))
 	if not track.player.is_alive():
 		await _game_over()
 		return
 	await get_tree().create_timer(0.25).timeout
-	# A wave clear brings a new word. If you also levelled up on that turn,
+	# A round clear brings a new word. If you also levelled up on that turn,
 	# the weapon/skill pick waits until after your next card, so the two
 	# rewards don't land on top of each other.
 	var wave_over := track.living().is_empty()
@@ -401,15 +391,13 @@ func _perform(card: Dictionary, mult: float) -> void:
 		"guard":
 			track.player.add_shield(roundi(damage * 0.8))
 			_hit(track.front_enemy(), damage * 0.3)
-		"heal":
-			track.player.heal(roundi(track.player.max_hp * 0.12 * card_scale(card)))
 		"charge":
 			charged = 2.0 * card_scale(card)
 			_announce("Next card x%.1f" % charged, GameData.CARD_TYPES.charge.color)
 	_update_hud()
 
 
-## One hit on one enemy, with crits, life steal and kindling.
+## One hit on one enemy, with crits and kindling.
 func _hit(target, damage: float, big := false) -> void:
 	# Weapons can aim at an enemy that was freed during their animation.
 	if target == null or not is_instance_valid(target) or not target.is_alive():
@@ -424,9 +412,7 @@ func _hit(target, damage: float, big := false) -> void:
 		damage *= 4.0 if relics.has("glass_dice") else 2.0
 		color = Color(1, 0.35, 0.65)
 		big = true
-	var lost := enemy.take_damage(maxi(1, roundi(damage)), color, big)
-	if abilities.has("vampire") and lost > 0:
-		track.player.heal(roundi(lost * GameData.ability_value("vampire", abilities.vampire) / 100.0))
+	enemy.take_damage(maxi(1, roundi(damage)), color, big)
 	if abilities.has("kindling") and enemy.is_alive() and randf() * 100.0 < GameData.ability_value("kindling", abilities.kindling):
 		enemy.ignite(maxi(2, roundi(atk * 0.4)), 3)
 
@@ -442,10 +428,6 @@ func card_scale(card: Dictionary) -> float:
 
 func damage_bonus() -> float:
 	var bonus := 1.0 + (GameData.ability_value("sharp", abilities.get("sharp", 0)) + gear_value("damage")) / 100.0
-	if blessing_id == "sentence":
-		bonus += 0.3
-	elif blessing_id == "glass":
-		bonus += 0.6
 	if relics.has("berserker"):
 		bonus += 1.5 * (1.0 - float(track.player.hp) / float(track.player.max_hp))
 	return bonus
@@ -460,7 +442,7 @@ func _miss(card: Dictionary) -> void:
 		missed.append(card.word)
 	_feedback_label.text = "%s  =  %s" % [card.word, card.translation]
 	_update_hud()
-	if abilities.has("second_wind") and card.type not in ["heal", "charge"]:
+	if abilities.has("second_wind") and card.type != "charge":
 		await _perform(card, card_scale(card) * GameData.ability_value("second_wind", abilities.second_wind) / 100.0 * damage_bonus())
 	# A missed word comes back soon so you can get it right.
 	draw_pile.insert(maxi(0, draw_pile.size() - 2), card)
@@ -469,12 +451,14 @@ func _miss(card: Dictionary) -> void:
 
 # --- Questions ------------------------------------------------------------
 
-## Builds a two answer question for a card. The style depends on the run's
-## blessing: meaning (German to English), reverse (English to German) or
-## gap (fill the blank in the example sentence).
+## Builds a two answer question for a card. The style is rolled fresh for
+## every card: meaning (learning language to native), reverse (native to
+## learning language) or gap (fill the blank in the example sentence).
 func _make_question(card: Dictionary) -> Dictionary:
-	var modes: Dictionary = GameData.BLESSINGS[blessing_id].modes.duplicate()
-	var gap := _gap_sentence(card)
+	var modes: Dictionary = GameData.QUESTION_MODES.duplicate()
+	# Gaps only for decks that turn them on: a blank like "My sister is ___"
+	# often fits both answers, so the built in decks stick to word pairs.
+	var gap := _gap_sentence(card) if Profile.deck().get("gaps", false) else ""
 	if gap.is_empty():
 		modes.erase("gap")
 	var other := _distractor(card)
@@ -558,10 +542,8 @@ static func _word_core(part: String) -> String:
 # --- Leveling and rewards -------------------------------------------------
 
 func _on_enemy_killed(enemy: Fighter) -> void:
-	var gain := (6.0 + 2.0 * wave) * (3.0 if enemy.is_boss else 1.0)
+	var gain := BOSS_XP if enemy.is_boss else ROUND_XP / track.wave_size
 	var bonus := 1.0 + (GameData.ability_value("brain", abilities.get("brain", 0)) + perk_value("scholar") + gear_value("xp")) / 100.0
-	if blessing_id == "reverse":
-		bonus += 0.4
 	xp += roundi(gain * bonus)
 	if relics.has("chain_reaction"):
 		_explode.call_deferred(enemy.center(), roundi(enemy.max_hp * 0.5))
@@ -589,7 +571,7 @@ func _on_player_hit(enemy: Fighter, amount: int) -> void:
 
 
 func xp_needed() -> int:
-	return 15 + 10 * (level - 1)
+	return roundi(XP_BASE * pow(XP_GROWTH, level - 1))
 
 
 func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void:
@@ -613,7 +595,7 @@ func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void
 				if offer.id == "vitality":
 					var gain := roundi(GameData.ability_value("vitality", abilities[offer.id]) * hp_scale)
 					track.player.max_hp += gain
-					track.player.heal(gain)
+					track.player.queue_redraw()
 		_update_hud()
 
 
@@ -725,10 +707,12 @@ func _relic_pick() -> void:
 	_update_hud()
 
 
-## A wave is beaten: heal a little, pick a new card, and the next wave comes.
+## A round is beaten: pick a new card, and the next round comes. Beating a
+## boss is the only thing that heals.
 func _wave_clear() -> void:
 	await get_tree().create_timer(0.5).timeout
-	track.player.heal(roundi(track.player.max_hp * (WAVE_HEAL + (perk_value("recovery") + gear_value("heal")) / 100.0)))
+	if wave % GameData.BOSS_EVERY == 0:
+		track.player.heal(roundi(track.player.max_hp * (GameData.BOSS_HEAL + (perk_value("recovery") + gear_value("heal")) / 100.0)))
 	var wave_gold := roundi(Equipment.wave_gold(wave) * GameData.level_gold_mult(stage))
 	gold += wave_gold
 	Sfx.play("coins")
@@ -739,7 +723,7 @@ func _wave_clear() -> void:
 		await _relic_pick()
 	if wave % GameData.BOSS_EVERY == 0:
 		await _perk_pick()
-	if wave >= GameData.WAVES_PER_LEVEL:
+	if wave >= GameData.ROUNDS_PER_LEVEL:
 		await _level_cleared()
 		return
 	await _new_word_pick()
@@ -747,7 +731,7 @@ func _wave_clear() -> void:
 	_start_wave()
 
 
-## Every cleared wave teaches one new word. You choose what kind of card
+## Every cleared round teaches one new word. You choose what kind of card
 ## it becomes. Once every word is in the deck, you level up a card instead.
 func _new_word_pick() -> void:
 	var fresh := progress.take_fresh(pool, 1)
@@ -758,9 +742,8 @@ func _new_word_pick() -> void:
 		var upgrade_options := picks.map(func(c: Dictionary) -> Dictionary:
 			var type: Dictionary = GameData.CARD_TYPES[c.type]
 			return {"title": c.word, "big": true, "tag": "%s  Lv %d > %d" % [type.name, c.power, c.power + 1],
-				"body": "means \"%s\"" % c.translation, "note": "This card gets 50% stronger.", "color": type.color,
-				"icon": ["card", c.type]})
-		var upgraded: Dictionary = picks[await choice.ask("Wave %d cleared!" % wave, "You know every word in the deck. Pick a card to level up.", upgrade_options)]
+				"body": "means \"%s\"" % c.translation, "note": "This card gets 50% stronger.", "color": type.color})
+		var upgraded: Dictionary = picks[await choice.ask("Round %d cleared!" % GameData.global_round(stage, wave), "You know every word in the deck. Pick a card to level up.", upgrade_options)]
 		upgraded.power += 1
 		return
 	var card: Dictionary = fresh[0].duplicate()
@@ -770,8 +753,6 @@ func _new_word_pick() -> void:
 	var types: Array = GameData.CARD_TYPES.keys()
 	types.shuffle()
 	types = types.slice(0, 3)
-	if blessing_id == "fire" and not types.has("fire"):
-		types[0] = "fire"
 	var options := types.map(func(id: String) -> Dictionary:
 		var type: Dictionary = GameData.CARD_TYPES[id]
 		return {"title": type.name, "tag": "POWER", "body": type.help, "color": type.color, "icon": ["card", id]})
@@ -813,7 +794,7 @@ func _apply_training() -> void:
 	track.player.queue_redraw()
 
 
-## Applies `levels` of a perk to the current run. XP, shield, healing and
+## Applies `levels` of a perk to the current run. XP, shield, boss heal and
 ## crit perks are read where they are used.
 func _apply_perk(id: String, levels: int) -> void:
 	var amount: int = GameData.PERKS[id].value * levels
@@ -832,9 +813,7 @@ func _apply_new_perk(id: String) -> void:
 	var amount: float = GameData.PERKS[id].value
 	match id:
 		"tough":
-			var gain := roundi(amount * hp_scale)
-			track.player.max_hp += gain
-			track.player.hp += gain
+			track.player.max_hp += roundi(amount * hp_scale)
 			track.player.queue_redraw()
 		"might":
 			atk += roundi(amount * atk_scale)
@@ -926,9 +905,12 @@ func _pet_act() -> void:
 				_hit(enemy, atk * power * damage_bonus())
 				if enemy.is_alive():
 					enemy.ignite(maxi(2, roundi(atk * 0.3)), 3)
-		"heal":
-			fx.ring(from, pet.color, 70)
-			track.player.heal(roundi(track.player.max_hp * power))
+		"swoop":
+			for enemy in track.living():
+				fx.projectile(from, enemy.center(), pet.color, 10.0, 0.2)
+			await get_tree().create_timer(0.2).timeout
+			for enemy in track.living():
+				_hit(enemy, atk * power * damage_bonus())
 		"shield":
 			fx.ring(from, pet.color, 70)
 			track.player.add_shield(roundi(atk * power))
@@ -1144,7 +1126,7 @@ func _update_ghosts() -> void:
 
 
 func _update_hud() -> void:
-	_wave_label.text = "Level %d   Wave %d/%d" % [stage, wave, GameData.WAVES_PER_LEVEL]
+	_wave_label.text = "Level %d   Round %d/%d" % [stage, GameData.global_round(stage, wave), GameData.global_round(stage, GameData.ROUNDS_PER_LEVEL)]
 	# The hero's level in this run sits with ATK, away from the global level.
 	_level_label.text = ""
 	_atk_label.text = "Hero Lv %d   ATK %s" % [level, GameData.short(atk)]
@@ -1194,7 +1176,7 @@ func _update_streak() -> void:
 	var next := ""
 	if draw_pile.size() > 0:
 		next = "   Next: %s" % GameData.CARD_TYPES[draw_pile.back().type].name
-	_footer.text = "%s   Deck %d%s   Gold %d" % [GameData.BLESSINGS[blessing_id].name, deck.size(), next, gold]
+	_footer.text = "Deck %d%s   Gold %d" % [deck.size(), next, gold]
 	if not pet.is_empty():
 		_footer.text += "   %s %d/%d" % [pet.name, pet_charge, pet.pet.every]
 

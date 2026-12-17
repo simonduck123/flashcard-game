@@ -207,7 +207,30 @@ func _build_nav() -> void:
 			b.pressed.connect(start_run)
 		else:
 			b.pressed.connect(show_screen.bind(tab))
+		if tab == "profile":
+			_add_badge(b, Profile.achievements_ready(_progress.learned_count()))
 		_nav.add_child(b)
+
+
+## A small red dot with a number in the corner of a tab, for rewards waiting.
+func _add_badge(b: Button, count: int) -> void:
+	if count <= 0:
+		return
+	var dot := PanelContainer.new()
+	dot.add_theme_stylebox_override("panel", UIKit.style(UIKit.RED, 16, Color.WHITE, 2, 0))
+	dot.custom_minimum_size = Vector2(32, 32)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := UIKit.label(str(mini(count, 9)) + ("+" if count > 9 else ""), 18, Color.WHITE)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dot.add_child(l)
+	dot.anchor_left = 1.0
+	dot.anchor_right = 1.0
+	dot.offset_left = -24
+	dot.offset_right = 8
+	dot.offset_top = -10
+	dot.offset_bottom = 22
+	b.add_child(dot)
 
 
 ## A title row with an optional back button.
@@ -349,8 +372,9 @@ func _level_card() -> PanelContainer:
 	bar.add_theme_stylebox_override("background", UIKit.style(Color(0, 0, 0, 0.4), 6, Color.TRANSPARENT, 0, 0))
 	bar.add_theme_stylebox_override("fill", UIKit.style(UIKit.RED, 6, Color.TRANSPARENT, 0, 0))
 	box.add_child(bar)
-	box.add_child(UIKit.label("%d waves with a boss on wave %d and %d. Enemies x%s stronger than level 1." % [
-		GameData.WAVES_PER_LEVEL, GameData.BOSS_EVERY, GameData.WAVES_PER_LEVEL,
+	box.add_child(UIKit.label("Rounds %d-%d, a boss every %d rounds. Beating a boss heals %d%%. Enemies x%s stronger than level 1." % [
+		GameData.global_round(Profile.level, 1), GameData.global_round(Profile.level, GameData.ROUNDS_PER_LEVEL),
+		GameData.BOSS_EVERY, roundi(GameData.BOSS_HEAL * 100),
 		_mult_text(GameData.level_mult(Profile.level) / GameData.level_mult(1))], 20, Color(1, 1, 1, 0.8), true))
 	return c
 
@@ -620,12 +644,10 @@ func _words_of(id: String) -> Array[Dictionary]:
 	return _deck_words[id]
 
 
-## A word counts as learned after 3 right answers, with more right than wrong.
 func _learned_count(id: String) -> int:
 	var count := 0
 	for card in _words_of(id):
-		var right := _progress.stat(card.word, "right")
-		if right >= 3 and right > _progress.stat(card.word, "wrong"):
+		if _progress.is_learned(card.word):
 			count += 1
 	return count
 
@@ -1286,7 +1308,7 @@ func _build_rewards() -> void:
 	title.add_theme_constant_override("outline_size", 12)
 	body.add_child(title)
 	var sub := UIKit.label("%s   Level %d is next" % [deck.name, Profile.level] if won
-		else "%s   Level %d, reached wave %d of %d" % [deck.name, run.stage, run.wave, GameData.WAVES_PER_LEVEL],
+		else "%s   Level %d, reached round %d of %d" % [deck.name, run.stage, GameData.global_round(run.stage, run.wave), GameData.global_round(run.stage, GameData.ROUNDS_PER_LEVEL)],
 		24, UIKit.GOLD if won else UIKit.TEXT_DIM, true)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(sub)
@@ -1384,7 +1406,7 @@ func _build_store() -> void:
 	body.add_child(UIKit.label("Chests hold random gear. Better chests hold more pieces and better tiers.", 20, UIKit.TEXT_DIM, true))
 	for id in Equipment.CHESTS:
 		body.add_child(_chest_card(id))
-	body.add_child(UIKit.label("You earn gold for every wave you clear, triple for a boss, and higher levels pay more. Gold also buys training on the Hero screen.", 18, UIKit.TEXT_DIM, true))
+	body.add_child(UIKit.label("You earn gold for every round you clear, triple for a boss, and higher levels pay more. Gold also buys training on the Hero screen.", 18, UIKit.TEXT_DIM, true))
 
 
 func _chest_card(id: String) -> PanelContainer:
@@ -1482,7 +1504,7 @@ func _build_profile() -> void:
 		["Gold earned", GameData.short(t.gold)],
 		["Day streak", str(Profile.current_streak())],
 		["Best day streak", str(Profile.best_streak)],
-		["Words learned", str(DeckLibrary.all().keys().reduce(func(sum: int, id: String) -> int: return sum + _learned_count(id), 0))],
+		["Words learned", str(_progress.learned_count())],
 	]
 	for tile in tiles:
 		var c := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
@@ -1493,6 +1515,31 @@ func _build_profile() -> void:
 		c.add_child(v)
 		grid.add_child(c)
 	body.add_child(grid)
+
+	var words := _progress.learned_count()
+	var ready := Profile.achievements_ready(words)
+	var title_row := UIKit.hbox(12)
+	var title := _section("Achievements" + ("   %d to claim" % ready if ready > 0 else ""))
+	UIKit.expand(title)
+	title_row.add_child(title)
+	if ready > 1:
+		var all := UIKit.button("Claim all", UIKit.GREEN, 22, 60)
+		all.custom_minimum_size.x = 160
+		all.pressed.connect(func() -> void:
+			var got := Profile.claim_all_achievements(words)
+			if got.count > 0:
+				Sfx.play("reward")
+				Profile.vibrate(60)
+				_say_achievement("%d achievements" % got.count, 0, got.gold)
+			show_screen("profile"))
+		title_row.add_child(all)
+	body.add_child(title_row)
+	# Ones with a reward waiting come first.
+	var ids: Array = Achievements.LIST.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		return Profile.achievement_ready(a, words) > 0 and Profile.achievement_ready(b, words) == 0)
+	for id in ids:
+		body.add_child(_achievement_row(id, words))
 
 	body.add_child(_section("Decks"))
 	for id in DeckLibrary.all():
@@ -1513,17 +1560,10 @@ func _build_profile() -> void:
 	for id in GameData.PERKS:
 		var lv := _progress.perk_level(id)
 		if lv > 0:
-			var perk: Dictionary = GameData.PERKS[id]
-			var perk_row := UIKit.hbox(14)
-			perk_row.add_child(GameIcon.badge("perk", id, perk.color, 64))
-			var text := UIKit.vbox(0)
-			UIKit.expand(text)
-			text.add_child(UIKit.label("%s %d" % [perk.name, lv], 22))
-			text.add_child(UIKit.label(GameData.perk_text(id, lv), 18, UIKit.TEXT_DIM, true))
-			perk_row.add_child(text)
-			perk_rows.add_child(perk_row)
-	if perk_rows.get_child_count() == 0:
-		perk_rows.add_child(UIKit.label("Beat a boss (wave 5 and 10 of every level) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
+			perk_lines.append("%s %d:  %s" % [GameData.PERKS[id].name, lv, GameData.perk_text(id, lv)])
+	var perks := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
+	perks.add_child(UIKit.label("\n".join(PackedStringArray(perk_lines)) if not perk_lines.is_empty()
+		else "Beat a boss (every 5th round) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
 	body.add_child(perks)
 
 	body.add_child(_section("Recent runs"))
@@ -1531,6 +1571,101 @@ func _build_profile() -> void:
 		body.add_child(UIKit.label("No runs yet. Press Play!", 22, UIKit.TEXT_DIM))
 	for run in Profile.history:
 		body.add_child(_run_row(run))
+
+
+## One achievement: its badge, the next goal with a progress bar, and a
+## Claim button once the goal is reached.
+func _achievement_row(id: String, words: int) -> PanelContainer:
+	var a: Dictionary = Achievements.LIST[id]
+	var claimed := Profile.achievement_claimed(id)
+	var value := Profile.achievement_stat(a.stat, words)
+	var ready := Profile.achievement_ready(id, words) > 0
+	var color: Color = a.color
+	var c := UIKit.card(UIKit.PANEL.lerp(color, 0.18) if ready else UIKit.PANEL, color if ready else Color.TRANSPARENT, 3 if ready else 0, 14)
+	var h := UIKit.hbox(14)
+	c.add_child(h)
+
+	# The badge shows how many tiers you have claimed.
+	var badge := PanelContainer.new()
+	badge.custom_minimum_size = Vector2(76, 76)
+	badge.add_theme_stylebox_override("panel", UIKit.style(color if claimed > 0 else color.darkened(0.6), 38,
+		color.lightened(0.35) if claimed > 0 else color.darkened(0.3), 3, 0))
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var tier_label := UIKit.label(_roman(claimed) if claimed > 0 else "-", 28, Color.WHITE)
+	tier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tier_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tier_label.add_theme_color_override("font_outline_color", color.darkened(0.5))
+	tier_label.add_theme_constant_override("outline_size", 6)
+	badge.add_child(tier_label)
+	h.add_child(badge)
+
+	var mid := UIKit.vbox(4)
+	UIKit.expand(mid)
+	mid.add_child(UIKit.label(a.name, 26, color.lightened(0.4)))
+	mid.add_child(UIKit.label(Achievements.text(id, claimed), 20, Color(1, 1, 1, 0.85), true))
+	var goal := Achievements.goal(id, claimed)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size.y = 14
+	bar.max_value = goal
+	bar.value = mini(value, goal)
+	bar.add_theme_stylebox_override("background", UIKit.style(Color(0, 0, 0, 0.35), 7, Color.TRANSPARENT, 0, 0))
+	bar.add_theme_stylebox_override("fill", UIKit.style(color, 7, Color.TRANSPARENT, 0, 0))
+	mid.add_child(bar)
+	mid.add_child(UIKit.label("%s / %s" % [GameData.short(value), GameData.short(goal)], 18, UIKit.TEXT_DIM))
+	h.add_child(mid)
+
+	var gold := Achievements.reward(claimed, Profile.level)
+	if ready:
+		var claim := UIKit.button("Claim\n+%s" % GameData.short(gold), UIKit.GREEN, 22, 84)
+		claim.custom_minimum_size.x = 140
+		claim.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		claim.pressed.connect(func() -> void:
+			var paid := Profile.claim_achievement(id, words)
+			if paid > 0:
+				Sfx.play("reward")
+				Profile.vibrate(60)
+				_say_achievement(a.name, claimed + 1, paid)
+			show_screen("profile"))
+		h.add_child(claim)
+	else:
+		var prize := UIKit.vbox(2)
+		prize.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var row := UIKit.hbox(6)
+		row.alignment = BoxContainer.ALIGNMENT_END
+		row.add_child(UIKit.coin(20))
+		row.add_child(UIKit.label(GameData.short(gold), 22, UIKit.GOLD))
+		prize.add_child(row)
+		prize.custom_minimum_size.x = 110
+		h.add_child(prize)
+	return c
+
+
+## A popup after claiming an achievement.
+func _say_achievement(title: String, tier: int, paid: int) -> void:
+	var box := _popup()
+	box.add_child(_centered_label("Achievement unlocked!" if tier > 0 else "Rewards claimed!", 34, UIKit.GOLD))
+	box.add_child(_centered_label(title + (" " + _roman(tier) if tier > 0 else ""), 28, Color.WHITE))
+	var row := UIKit.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(UIKit.coin(34))
+	row.add_child(UIKit.label("+%s gold" % GameData.short(paid), 32, UIKit.GOLD))
+	box.add_child(row)
+	var ok := UIKit.button("Nice!", UIKit.GREEN, 28, 80)
+	ok.pressed.connect(_close_popups)
+	box.add_child(ok)
+
+
+## 1 -> I, 4 -> IV, 12 -> XII. Tiers past 39 just show the number.
+static func _roman(n: int) -> String:
+	if n <= 0 or n >= 40:
+		return str(n)
+	var out := ""
+	for pair in [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]:
+		while n >= pair[0]:
+			out += pair[1]
+			n -= pair[0]
+	return out
 
 
 func _section(title: String) -> Label:
@@ -1553,10 +1688,10 @@ func _run_row(run: Dictionary) -> PanelContainer:
 	UIKit.expand(left)
 	var answered: int = run.right + run.wrong
 	if run.has("stage"):
-		left.add_child(UIKit.label("Level %d   %s" % [run.stage, "Cleared" if run.cleared else "Wave %d/%d" % [run.wave, GameData.WAVES_PER_LEVEL]], 26,
+		left.add_child(UIKit.label("Level %d   %s" % [run.stage, "Cleared" if run.cleared else "Round %d/%d" % [GameData.global_round(run.stage, run.wave), GameData.global_round(run.stage, GameData.ROUNDS_PER_LEVEL)]], 26,
 			UIKit.GOLD if run.cleared else Color.WHITE))
 	else:
-		left.add_child(UIKit.label("Wave %d   Lv %d" % [run.wave, run.level], 26))
+		left.add_child(UIKit.label("Round %d   Lv %d" % [run.wave, run.level], 26))
 	left.add_child(UIKit.label("%s   %s" % [deck.name, _ago(run.time)], 18, UIKit.TEXT_DIM))
 	h.add_child(left)
 	var right := UIKit.vbox(0)

@@ -14,13 +14,16 @@ extends RefCounted
 ##
 ## The "# key: value" lines at the top are optional. Only the word and
 ## translation columns are needed; example, power and multiplier are extra.
+## "# gaps: on" turns on fill-the-gap questions from the example sentences.
+## It is off by default, because a blank can often be filled by more than
+## one of the two answers.
 ## Files from spreadsheets (semicolons or tabs, no header row) work too.
 
 const USER_DIR := "user://decks"
 ## A deck needs enough words to fill a starting hand.
 const MIN_WORDS := 8
 const MAX_WORDS := 2000
-const META_KEYS := ["name", "language", "author", "description"]
+const META_KEYS := ["name", "language", "author", "description", "gaps"]
 ## Other names people use for the columns, mapped to ours.
 const COLUMN_ALIASES := {
 	"word": "word", "front": "word", "term": "word", "question": "word", "foreign": "word",
@@ -49,7 +52,7 @@ static var _loaded := false
 
 # --- Reading ---------------------------------------------------------------
 
-## id -> {id, name, language, desc, author, color, path, source, words}.
+## id -> {id, name, language, desc, author, color, path, source, words, gaps}.
 ## source is "builtin", "imported" or "community".
 static func all() -> Dictionary:
 	if not _loaded:
@@ -71,6 +74,11 @@ static func cards(id: String) -> Array[Dictionary]:
 	return load_cards(info(id).path)
 
 
+## True for "on", "yes" or "true" in a deck's "# gaps:" line.
+static func gaps_on(value: String) -> bool:
+	return value.strip_edges().to_lower() in ["on", "yes", "true", "1"]
+
+
 static func load_cards(path: String) -> Array[Dictionary]:
 	var cards_out: Array[Dictionary] = []
 	if not FileAccess.file_exists(path):
@@ -85,7 +93,7 @@ static func _scan() -> void:
 	_loaded = true
 	for id in GameData.DECKS:
 		var deck: Dictionary = GameData.DECKS[id].duplicate()
-		deck.merge({"id": id, "author": "Flashcard Heroes", "source": "builtin",
+		deck.merge({"id": id, "author": "Flashcard Heroes", "source": "builtin", "gaps": false,
 			"words": load_cards(deck.path).size()})
 		_decks[id] = deck
 	var dir := DirAccess.open(USER_DIR)
@@ -109,6 +117,7 @@ static func _scan() -> void:
 			"desc": meta.get("description", "%d words" % parsed.cards.size()),
 			"author": meta.get("author", ""),
 			"source": meta.get("source", "imported"),
+			"gaps": gaps_on(meta.get("gaps", "")),
 			"color": COLORS[absi(hash(id)) % COLORS.size()],
 		}
 
@@ -287,7 +296,7 @@ static func remove(id: String) -> void:
 static func export_text(id: String) -> String:
 	var deck := info(id)
 	return to_csv({"name": deck.name, "language": deck.language, "author": deck.author,
-		"description": deck.desc}, cards(id))
+		"description": deck.desc, "gaps": "on" if deck.get("gaps", false) else ""}, cards(id))
 
 
 static func to_csv(meta: Dictionary, deck_cards: Array) -> String:

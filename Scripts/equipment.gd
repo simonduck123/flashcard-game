@@ -7,7 +7,7 @@ extends RefCounted
 ## stats keys:
 ##   atk: flat ATK        hp: flat max HP      shield: shield every wave
 ##   crit: % crit chance  xp: % more XP        damage: % more damage
-##   heal: % of max HP healed after each wave
+##   heal: % more of max HP healed after each boss
 
 const SLOTS := ["weapon", "helmet", "armor", "boots", "charm", "pet"]
 const SLOT_NAMES := {"weapon": "Weapon", "helmet": "Helmet", "armor": "Armor", "boots": "Boots", "charm": "Charm", "pet": "Pet"}
@@ -29,14 +29,14 @@ const SHINY_TIER := 3
 const MERGE_COUNT := 3
 
 const STAT_TEXT := {
-	"atk": "+%d ATK", "hp": "+%d max HP", "shield": "+%d shield every wave",
+	"atk": "+%d ATK", "hp": "+%d max HP", "shield": "+%d shield every round",
 	"crit": "+%d%% crit chance", "xp": "+%d%% XP", "damage": "+%d%% damage",
-	"heal": "Heal +%d%% after each wave",
+	"heal": "Heal +%d%% after each boss",
 }
 
 ## Base items, at Common tier. Pets: kind is what they do, every is how
 ## many right answers between actions, power is a percent (of ATK for
-## attacks, of max HP for heals) that grows with the tier.
+## attacks and shields) that grows with the tier.
 const ITEMS := {
 	# Weapons
 	"iron_sword": {"name": "Sword", "slot": "weapon", "color": Color(0.8, 0.82, 0.88), "stats": {"atk": 3, "crit": 2}},
@@ -62,7 +62,7 @@ const ITEMS := {
 	"puppy": {"name": "Puppy", "slot": "pet", "color": Color(0.8, 0.6, 0.35), "stats": {},
 		"pet": {"kind": "bite", "every": 4, "power": 50}},
 	"owl": {"name": "Owl", "slot": "pet", "color": Color(0.65, 0.5, 0.35), "stats": {"xp": 5},
-		"pet": {"kind": "heal", "every": 5, "power": 5}},
+		"pet": {"kind": "swoop", "every": 5, "power": 25}},
 	"turtle": {"name": "Turtle", "slot": "pet", "color": Color(0.35, 0.7, 0.4), "stats": {},
 		"pet": {"kind": "shield", "every": 4, "power": 50}},
 	"fox": {"name": "Fire Fox", "slot": "pet", "color": Color(1, 0.5, 0.2), "stats": {},
@@ -138,8 +138,8 @@ static func pet_text(pet: Dictionary) -> String:
 	match pet.kind:
 		"bite":
 			return "Every %d right answers, bites the front enemy for %d%% of your ATK." % [pet.every, pet.power]
-		"heal":
-			return "Every %d right answers, heals you for %d%% of your max HP." % [pet.every, pet.power]
+		"swoop":
+			return "Every %d right answers, swoops over every enemy for %d%% of your ATK." % [pet.every, pet.power]
 		"shield":
 			return "Every %d right answers, gives you a shield worth %d%% of your ATK." % [pet.every, pet.power]
 		"fire":
@@ -191,7 +191,8 @@ static func roll_chest(chest_id: String) -> Array:
 	return result
 
 
-## Gold for clearing a wave. Boss waves pay triple.
+## Gold for clearing a round. Boss rounds pay triple. A level has 20
+## rounds, so each pays a little less than when it had 10.
 static func wave_gold(wave: int) -> int:
-	var gold := 10 + 3 * wave
+	var gold := 5 + (3 * wave) / 2
 	return gold * 3 if wave % GameData.BOSS_EVERY == 0 else gold

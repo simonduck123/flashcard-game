@@ -179,9 +179,10 @@ func _fire(id: String, correct: bool, card: Dictionary) -> void:
 		"holy":
 			var v := _v(id)
 			fx.ring(track.player.center(), color, 90)
-			track.player.add_shield(roundi(v[0] * game.hp_scale))
-			track.player.heal(roundi(track.player.max_hp * v[1] / 100.0))
+			track.player.add_shield(roundi(game.atk * v[0] / 100.0))
 			game._announce(info.name, color)
+			for enemy in track.living():
+				game._hit(enemy, _damage(v[1]))
 		"laser":
 			var v := _v(id)
 			game._announce("LASER!", color)
@@ -271,5 +272,5 @@ func _fire(id: String, correct: bool, card: Dictionary) -> void:
 			for e in track.living():
 				fx.vortex(e.center(), color)
 				total += e.take_damage(maxi(1, roundi(e.hp * 0.25)), color, true)
-			track.player.heal(total)
+			track.player.add_shield(total)
 	await _wait(0.15)
