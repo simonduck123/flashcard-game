@@ -10,8 +10,7 @@ const CARD_TYPES := {
 	"sweep": {"help": "Hits every enemy at once for 50% of your ATK. Best against groups.", "name": "SWEEP", "info": "50% to every enemy", "color": Color(0.2, 0.5, 0.92), "weight": 3},
 	"flurry": {"help": "Three fast hits on the front enemy, each 45% of your ATK (135% in total). Every hit can crit or burn on its own.", "name": "FLURRY", "info": "3 quick hits of 45%", "color": Color(0.62, 0.32, 0.88), "weight": 3},
 	"fire": {"help": "Hits the front enemy for 70% of your ATK and sets it on fire. It then burns for 3 turns.", "name": "FIRE", "info": "70% hit + burn 3 turns", "color": Color(0.96, 0.5, 0.1), "weight": 2},
-	"guard": {"help": "Gives you a shield worth 80% of your ATK, plus a light 30% hit. Shield soaks up damage before your HP does.", "name": "GUARD", "info": "Shield + a light hit", "color": Color(0.5, 0.58, 0.68), "weight": 2},
-	"heal": {"help": "Heals you for 12% of your max HP. Deals no damage.", "name": "HEAL", "info": "Heal 12% of max HP", "color": Color(0.22, 0.72, 0.4), "weight": 1},
+	"guard": {"help": "Gives you a shield worth 80% of your ATK, plus a light 30% hit. Shield soaks up damage before your HP does, and falls away when the round ends.", "name": "GUARD", "info": "Shield + a light hit", "color": Color(0.5, 0.58, 0.68), "weight": 2},
 	"charge": {"help": "Deals no damage itself, but your next right answer deals double.", "name": "CHARGE", "info": "Your next card x2", "color": Color(0.93, 0.76, 0.14), "weight": 2},
 }
 
@@ -20,18 +19,17 @@ const CARD_TYPES := {
 const ABILITIES := {
 	"sharp": {"name": "Sharp Mind", "desc": "All your cards and weapons deal +%d%% damage.", "values": [20, 40, 60], "color": Color(0.86, 0.26, 0.2)},
 	"streak": {"name": "Hot Streak", "desc": "A streak is right answers in a row. Each one normally adds +10%% damage. This adds another +%d%% per answer.", "values": [5, 10, 15], "color": Color(0.96, 0.5, 0.1)},
-	"vampire": {"name": "Vampire Fangs", "desc": "Every time you deal damage, you heal %d%% of it.", "values": [6, 12, 18], "color": Color(0.7, 0.12, 0.25)},
 	"thorns": {"name": "Thorns", "desc": "When an enemy hits you, it takes %d%% of that hit back as damage.", "values": [40, 80, 120], "color": Color(0.35, 0.6, 0.25)},
 	"kindling": {"name": "Kindling", "desc": "Every hit has a %d%% chance to set the enemy on fire. A burning enemy loses HP on each of the next 3 turns.", "values": [15, 30, 45], "color": Color(0.96, 0.5, 0.1)},
 	"thunder": {"name": "Thunder", "desc": "On every 4th right answer, lightning hits all enemies for %d%% of your ATK.", "values": [60, 110, 160], "color": Color(0.95, 0.85, 0.25)},
 	"second_wind": {"name": "Second Wind", "desc": "A wrong answer normally does nothing. With this, the card still hits for %d%% of its damage.", "values": [30, 55, 80], "color": Color(0.5, 0.75, 0.9)},
 	"crit": {"name": "Critical Eye", "desc": "Every hit has a %d%% chance to be a critical hit, which deals double damage.", "values": [12, 24, 36], "color": Color(0.95, 0.3, 0.55)},
 	"quick": {"name": "Quick Draw", "desc": "Answer in under 2.5 seconds and that card deals +%d%% damage.", "values": [25, 50, 80], "color": Color(0.3, 0.85, 0.85)},
-	"iron": {"name": "Iron Skin", "desc": "You start every wave with %d shield. Shield soaks up damage before your HP does.", "values": [12, 24, 40], "color": Color(0.5, 0.58, 0.68)},
+	"iron": {"name": "Iron Skin", "desc": "You start every round with %d shield. Shield soaks up damage before your HP does, and falls away when the round ends.", "values": [12, 24, 40], "color": Color(0.5, 0.58, 0.68)},
 	"brain": {"name": "Big Brain", "desc": "Enemies give +%d%% XP, so you level up faster.", "values": [30, 60, 100], "color": Color(0.62, 0.32, 0.88)},
 	"chain": {"name": "Chain Master", "desc": "A chain is the same card type played twice or more in a row. It normally adds +25%% each time. This adds another +%d%%.", "values": [25, 50, 80], "color": Color(0.2, 0.5, 0.92)},
 	"echo": {"name": "Echo", "desc": "Each card you answer right has a %d%% chance to fire a second time for free.", "values": [12, 24, 36], "color": Color(0.85, 0.85, 0.95)},
-	"vitality": {"name": "Vitality", "desc": "Your max HP goes up by %d and you heal that much right away.", "values": [25, 25, 25], "color": Color(0.22, 0.72, 0.4)},
+	"vitality": {"name": "Vitality", "desc": "Your max HP goes up by %d. It doesn't heal you, but boss heals grow with it.", "values": [25, 25, 25], "color": Color(0.22, 0.72, 0.4)},
 }
 const MAX_ABILITY_LEVEL := 3
 
@@ -48,7 +46,7 @@ const BLESSINGS := {
 	"speed": {"name": "Speed Run", "desc": "Start with Quick Draw 2. Enemies act a little faster.", "modes": {"meaning": 6, "reverse": 3, "gap": 1}, "color": Color(0.3, 0.85, 0.85)},
 }
 
-## Enemy looks and stats, relative to the wave's base numbers.
+## Enemy looks and stats, relative to the round's base numbers.
 ## cd: how many of your cards before it attacks.
 const ENEMIES := {
 	"slime": {"name": "Slime", "color": Color(0.35, 0.75, 0.4), "hp": 1.0, "atk": 1.0, "cd": 3},
@@ -62,7 +60,7 @@ const BOSSES := [
 	{"name": "Witch", "color": Color(0.45, 0.25, 0.6)},
 	{"name": "Dragon", "color": Color(0.2, 0.55, 0.35)},
 ]
-## Every 5th wave is a boss.
+## Every 5th round is a boss.
 const BOSS_EVERY := 5
 
 
@@ -132,8 +130,8 @@ const WEAPONS := {
 		"desc": "Your STRIKE and FLURRY cards add %d extra ghost slash(es), each %d%% of your ATK.",
 		"values": [[1, 50], [2, 50], [2, 65], [3, 70], [4, 80]]},
 	"holy": {"name": "Holy Light", "every": 5, "color": Color(1, 0.95, 0.7),
-		"desc": "Every 5 right answers, you gain %d shield and heal %d%% of your max HP.",
-		"values": [[15, 5], [22, 7], [30, 9], [40, 11], [55, 14]]},
+		"desc": "Every 5 right answers, you gain a shield worth %d%% of your ATK. It also hits every enemy for %d%% of your ATK.",
+		"values": [[80, 30], [110, 40], [140, 50], [180, 60], [230, 75]]},
 	"laser": {"name": "Laser Beam", "every": 6, "color": Color(1, 0.3, 0.4),
 		"desc": "Every 6 right answers, a laser fires %d time(s) through all enemies for %d%% of your ATK.",
 		"values": [[1, 200], [1, 250], [2, 160], [2, 200], [3, 190]]},
@@ -158,7 +156,7 @@ const FUSIONS := {
 	"mech_swarm": {"name": "Mech Swarm", "parts": ["drone", "ghost_sword"], "every": 0, "color": Color(0.6, 1, 0.9),
 		"desc": "After every card, 6 drones fire for 45% of your ATK each, and every STRIKE card is copied 3 times."},
 	"eclipse": {"name": "Eclipse", "parts": ["holy", "black_hole"], "every": 5, "color": Color(1, 0.8, 0.4),
-		"desc": "Every 5 right answers, every enemy loses 25% of its HP and you heal for the total."},
+		"desc": "Every 5 right answers, every enemy loses 25% of its HP and you gain that much shield."},
 }
 
 ## Wild run-changing relics. Pick one after every boss.
@@ -168,7 +166,6 @@ const RELICS := {
 	"berserker": {"name": "Berserker Blood", "desc": "The lower your HP, the more damage (up to +150%).", "color": Color(0.8, 0.1, 0.15)},
 	"chain_reaction": {"name": "Chain Reaction", "desc": "Enemies explode when they die, hitting the others for 50% of their max HP.", "color": Color(1, 0.55, 0.1)},
 	"overclock": {"name": "Overclock", "desc": "Every weapon needs 1 fewer right answer to fire.", "color": Color(0.3, 0.85, 0.85)},
-	"phoenix": {"name": "Phoenix Feather", "desc": "Once this run, come back from defeat at full HP.", "color": Color(1, 0.6, 0.2)},
 	"endless": {"name": "Endless Streak", "desc": "Your streak bonus keeps growing past 15, and a wrong answer only halves your streak instead of ending it.", "color": Color(1, 0.75, 0.3)},
 	"time_warp": {"name": "Time Warp", "desc": "Enemies wait 1 more card before every attack.", "color": Color(0.6, 0.5, 1)},
 	"golden": {"name": "Golden Deck", "desc": "Every card in your deck levels up right now (+50% each).", "color": Color(0.95, 0.8, 0.3)},
@@ -196,8 +193,8 @@ const PERKS := {
 	"tough": {"name": "Tough", "desc": "+%d max HP at the start of every run.", "value": 10, "color": Color(0.22, 0.72, 0.4)},
 	"might": {"name": "Might", "desc": "+%d ATK at the start of every run.", "value": 1, "color": Color(0.86, 0.26, 0.2)},
 	"scholar": {"name": "Scholar", "desc": "+%d%% XP from enemies in every run.", "value": 8, "color": Color(0.62, 0.32, 0.88)},
-	"armor": {"name": "Armor", "desc": "Start every wave with %d shield in every run.", "value": 4, "color": Color(0.5, 0.58, 0.68)},
-	"recovery": {"name": "Recovery", "desc": "Heal %d%% more of your max HP after every wave.", "value": 3, "color": Color(0.3, 0.85, 0.6)},
+	"armor": {"name": "Armor", "desc": "Start every round with %d shield in every run.", "value": 4, "color": Color(0.5, 0.58, 0.68)},
+	"recovery": {"name": "Recovery", "desc": "Heal %d%% more of your max HP after every boss.", "value": 3, "color": Color(0.3, 0.85, 0.6)},
 	"keen": {"name": "Keen Eye", "desc": "+%d%% chance for a critical hit (double damage) in every run.", "value": 3, "color": Color(0.95, 0.3, 0.55)},
 }
 
@@ -240,11 +237,22 @@ static func load_deck(path: String) -> Array[Dictionary]:
 
 ## --- Levels ---------------------------------------------------------------
 ## The game is played in global levels, 1 to MAX_LEVEL, the same whatever
-## deck you pick. A level is WAVES_PER_LEVEL waves with a boss on wave 5 and
-## wave 10. Beat the last boss and the next level unlocks; lose and you try
-## the same level again. There is no energy: you can play as much as you like.
-const MAX_LEVEL := 1000
-const WAVES_PER_LEVEL := 10
+## deck you pick. A level is ROUNDS_PER_LEVEL rounds with a boss every
+## BOSS_EVERY rounds, so the rounds climb in steps of 20: level 1 is rounds
+## 1-20, level 2 is rounds 21-40 and so on. Beat the last boss and the next
+## level unlocks, so quitting after that starts you at the next round. Lose
+## and you try the same level again. There is no energy: play as you like.
+const MAX_LEVEL := 100
+const ROUNDS_PER_LEVEL := 20
+## Beating a boss heals this share of your max HP. It is the only heal.
+const BOSS_HEAL := 0.25
+
+
+## The round number counted over every level: round 3 of level 2 is 23.
+static func global_round(level: int, round_in_level: int) -> int:
+	return (level - 1) * ROUNDS_PER_LEVEL + round_in_level
+
+
 ## How much stronger (HP and attack) enemies are on each level. Two parts:
 ## an early climb that soaks up the perks and gear a player collects over
 ## the first hundred or so levels (it levels off at 7x), and a steady
