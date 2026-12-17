@@ -33,6 +33,8 @@ var history: Array = []
 var best := {}
 const NEW_TOTALS := {"runs": 0, "right": 0, "wrong": 0, "loot": 0, "gold": 0, "chests": 0, "merges": 0, "bosses": 0}
 var totals := NEW_TOTALS.duplicate()
+## Achievement id -> how many of its tiers have been claimed. See Achievements.
+var achievements := {}
 var settings := {"volume": 0.8, "vibration": true, "speed": 1.0}
 
 ## Daily streak: how many days in a row the game has been opened.
@@ -90,6 +92,7 @@ func load_profile() -> void:
 	streak = file.get_value("streak", "days", 0)
 	best_streak = file.get_value("streak", "best", 0)
 	days_played = file.get_value("streak", "played", [])
+	achievements = file.get_value("achievements", "claimed", {})
 	var saved_settings: Dictionary = file.get_value("settings", "values", {})
 	settings.merge(saved_settings, true)
 	# Drop anything that no longer exists after an update.
@@ -124,6 +127,7 @@ func save() -> void:
 	file.set_value("streak", "days", streak)
 	file.set_value("streak", "best", best_streak)
 	file.set_value("streak", "played", days_played)
+	file.set_value("achievements", "claimed", achievements)
 	file.set_value("settings", "values", settings)
 	file.save(PATH)
 	changed.emit()
@@ -425,6 +429,65 @@ func current_streak() -> int:
 	if days_played.is_empty() or days_between(days_played[0], today()) > 1:
 		return 0
 	return streak
+
+
+# --- Achievements ---------------------------------------------------------
+
+## The number an achievement counts. Words learned live in WordProgress, so
+## the caller passes that in.
+func achievement_stat(stat: String, words: int) -> int:
+	match stat:
+		"words":
+			return words
+		"levels":
+			return levels_cleared()
+		"streak":
+			return best_streak
+		_:
+			return totals.get(stat, 0)
+
+
+func achievement_claimed(id: String) -> int:
+	return achievements.get(id, 0)
+
+
+## Tiers of `id` reached but not yet claimed.
+func achievement_ready(id: String, words: int) -> int:
+	var reached := Achievements.tiers_reached(id, achievement_stat(Achievements.LIST[id].stat, words))
+	return maxi(reached - achievement_claimed(id), 0)
+
+
+## How many tiers are waiting to be claimed, over all achievements.
+func achievements_ready(words: int) -> int:
+	var count := 0
+	for id in Achievements.LIST:
+		count += achievement_ready(id, words)
+	return count
+
+
+## Claims the next tier of `id` if it was reached. Returns the gold paid, or
+## 0 if there was nothing to claim.
+func claim_achievement(id: String, words: int) -> int:
+	if achievement_ready(id, words) <= 0:
+		return 0
+	var tier := achievement_claimed(id)
+	var paid := Achievements.reward(tier, level)
+	achievements[id] = tier + 1
+	gold += paid
+	totals.gold += paid
+	save()
+	return paid
+
+
+## Claims every tier that is waiting. Returns {count, gold}.
+func claim_all_achievements(words: int) -> Dictionary:
+	var count := 0
+	var paid := 0
+	for id in Achievements.LIST:
+		while achievement_ready(id, words) > 0:
+			paid += claim_achievement(id, words)
+			count += 1
+	return {"count": count, "gold": paid}
 
 
 # --- Settings -------------------------------------------------------------

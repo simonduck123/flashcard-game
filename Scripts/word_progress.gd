@@ -65,6 +65,21 @@ func take_fresh(pool: Array[Dictionary], count: int) -> Array[Dictionary]:
 	return picked
 
 
+## A word counts as learned after 3 right answers, with more right than wrong.
+func is_learned(word: String) -> bool:
+	var right := stat(word, "right")
+	return right >= 3 and right > stat(word, "wrong")
+
+
+## Every learned word across all decks, including decks since removed.
+func learned_count() -> int:
+	var count := 0
+	for section in _file.get_sections():
+		if section != "meta" and section != "perks" and is_learned(section):
+			count += 1
+	return count
+
+
 func perk_level(id: String) -> int:
 	return _file.get_value("perks", id, 0)
 
