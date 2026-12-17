@@ -48,7 +48,8 @@ func _ready() -> void:
 	box.add_child(_list)
 
 
-## `options`: [{title, body, tag, color, (big)}]. Emits `chosen` once.
+## `options`: [{title, body, tag, color, (big), (note), (icon: [kind, id])}].
+## The icon is a GameIcon shown in a round badge. Emits `chosen` once.
 func ask(title: String, subtitle: String, options: Array) -> int:
 	_title.text = title
 	_subtitle.text = subtitle
@@ -86,10 +87,21 @@ func _make_option(option: Dictionary, index: int) -> Control:
 	style.set_content_margin_all(20)
 	style.content_margin_left = 32
 	tile.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 18)
+	tile.add_child(row)
+	var text_width := 560
+	if option.has("icon"):
+		var badge_size := 104.0 if option.get("big", false) else 92.0
+		row.add_child(GameIcon.badge(option.icon[0], option.icon[1], color, badge_size))
+		text_width -= int(badge_size) + 18
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", 4)
-	tile.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(box)
 
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -101,12 +113,12 @@ func _make_option(option: Dictionary, index: int) -> Control:
 		top.add_child(SwipeCard.label(option.tag, 20, color.lightened(0.3)))
 	var body := SwipeCard.label(option.get("body", ""), 22, Color(1, 1, 1, 0.75))
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.custom_minimum_size.x = 560
+	body.custom_minimum_size.x = text_width
 	box.add_child(body)
 	if option.has("note"):
 		var note := SwipeCard.label(option.note, 18, Color(1, 1, 1, 0.5))
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		note.custom_minimum_size.x = 560
+		note.custom_minimum_size.x = text_width
 		box.add_child(note)
 
 	tile.gui_input.connect(func(event: InputEvent) -> void:
