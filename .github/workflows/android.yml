@@ -52,7 +52,10 @@ jobs:
       - name: Export APK
         run: |
           mkdir -p build/android
-          ./godot --headless --import || true
+          ./godot --headless --import 2>&1 | tee import.log || true
+          # A script error still exports an APK, which then shows a grey
+          # screen on the phone. Fail the build instead.
+          if grep -E "SCRIPT ERROR|Parse Error" import.log; then exit 1; fi
           ./godot --headless --export-debug "Android" build/android/flashcard-game.apk
           test -s build/android/flashcard-game.apk
 
