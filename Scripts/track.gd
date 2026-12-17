@@ -14,7 +14,10 @@ const PLAYER_GAP := 0.3
 ## Height of the ground line, as a fraction of the screen height.
 const GROUND := 0.34
 const FIGHTER_SCALE := Vector2(1.55, 1.55)
-const BIG_SCALE := Vector2(2.2, 2.2)
+## XP for clearing a normal round (split between its enemies), and per
+## boss escort. Bosses give GameData.BOSS_TIERS xp.
+const ROUND_XP := 10.0
+const ESCORT_XP := 2.0
 
 var player: Fighter
 var enemies: Array[Fighter] = []
@@ -23,6 +26,8 @@ var hp_mult := 1.0
 ## How much stronger enemies are on this global level (HP and attack).
 var level_mult := 1.0
 var slow := 0
+## Turns taken off every enemy wind-up (the Speed Run blessing).
+var haste := 0
 ## How many enemies the current round started with (XP is split between them).
 var wave_size := 1
 @onready var fx: Fx = Fx.new()
@@ -51,19 +56,18 @@ static func wave_stats(wave: int) -> Dictionary:
 	return {"hp": 34.0 + 13.0 * w + 1.6 * w * w, "atk": 5.0 + 1.3 * w}
 
 
-## Puts a new group of enemies on the track. Every few rounds it's a boss.
-## `speed_bonus` makes enemies attack sooner.
+## Puts a new group of enemies on the track. Every 5th round is a boss
+## (see GameData.boss_tier), often with escorts. `speed_bonus` makes
+## enemies attack sooner.
 func spawn_wave(wave: int, speed_bonus := 0) -> void:
+	haste = speed_bonus
 	wave_size = 1
 	var base := wave_stats(wave)
 	base.hp *= level_mult
 	base.atk *= level_mult
-	if wave % GameData.BOSS_EVERY == 0:
-		var look: Dictionary = GameData.BOSSES[(wave / GameData.BOSS_EVERY - 1) % GameData.BOSSES.size()]
-		var boss := _add_enemy(look.name, look.color, roundi(base.hp * 3.2), roundi(base.atk * 1.8), 3 - speed_bonus, 0)
-		boss.kind = String(look.name).to_lower()
-		boss.is_boss = true
-		boss.scale = BIG_SCALE
+	var tier := GameData.boss_tier(wave)
+	if tier != "":
+		_spawn_boss(tier, base)
 	else:
 		var count := 1 if wave <= 1 else randi_range(1, mini(MAX_ENEMIES, 1 + wave / 4))
 		wave_size = count
@@ -74,17 +78,44 @@ func spawn_wave(wave: int, speed_bonus := 0) -> void:
 			var id: String = kinds.pick_random()
 			var kind: Dictionary = GameData.ENEMIES[id]
 			var hp := roundi(base.hp * kind.hp * share)
-			var atk := roundi(base.atk * kind.atk * (1.0 if count == 1 else 0.7))
-			_add_enemy(kind.name, kind.color, hp, atk, kind.cd - speed_bonus, i).kind = id
+			var atk: float = base.atk * kind.atk * (1.0 if count == 1 else 0.7)
+			var enemy := _add_enemy(kind.name, kind.color, hp, atk, kind.moves, i)
+			enemy.kind = id
+			enemy.coins = maxi(1, roundi(float(GameData.ROUND_COINS) / count)) + randi_range(0, 1)
+			enemy.xp_value = ROUND_XP / count
 	_layout()
 
 
-func _add_enemy(p_name: String, color: Color, hp: int, atk: int, cd: int, slot: int) -> Fighter:
+## A boss, with its escorts in front of it.
+func _spawn_boss(tier: String, base: Dictionary) -> void:
+	var info: Dictionary = GameData.BOSS_TIERS[tier]
+	var list: Array = {"mini": GameData.MINI_BOSSES, "big": GameData.BIG_BOSSES, "final": GameData.FINAL_BOSSES}[tier]
+	var look: Dictionary = list.pick_random()
+	var escorts := randi_range(info.escorts[0], info.escorts[1])
+	for i in escorts:
+		var id: String = look.escorts.pick_random()
+		var kind: Dictionary = GameData.ENEMIES[id]
+		var hp := roundi(base.hp * kind.hp * GameData.ESCORT_HP)
+		var atk: float = base.atk * kind.atk * GameData.ESCORT_ATK
+		var minion := _add_enemy(kind.name, kind.color, hp, atk, kind.moves, i)
+		minion.kind = id
+		minion.coins = GameData.ESCORT_COINS
+		minion.xp_value = ESCORT_XP
+	wave_size = escorts + 1
+	var boss := _add_enemy(look.name, look.color, roundi(base.hp * info.hp), base.atk * info.atk, info.moves, escorts)
+	boss.kind = look.kind
+	boss.is_boss = true
+	boss.scale = Vector2(info.scale, info.scale)
+	boss.coins = info.coins
+	boss.xp_value = info.xp
+
+
+func _add_enemy(p_name: String, color: Color, hp: int, atk: float, moves: Dictionary, slot: int) -> Fighter:
 	var enemy := Fighter.new().setup(p_name, maxi(1, roundi(hp * hp_mult)), color)
-	enemy.attack = maxi(1, atk)
-	enemy.cooldown = maxi(1, cd + slow)
-	# Stagger the first attacks so a group doesn't all hit at once.
-	enemy.countdown = enemy.cooldown + slot
+	enemy.attack = maxi(1, roundi(atk * GameData.LIGHT_HIT))
+	enemy.moves = moves
+	enemy.slow = slow
+	enemy.pick_move(haste)
 	enemy.set_meta("slot", ENEMY_SLOTS[slot])
 	enemy.scale = FIGHTER_SCALE
 	enemy.defeated.connect(func() -> void: enemy_killed.emit(enemy))
@@ -139,15 +170,17 @@ func enemy_phase(ticks: int) -> int:
 		enemy.countdown -= ticks
 		enemy.queue_redraw()
 		if enemy.countdown <= 0:
-			enemy.countdown = enemy.cooldown
+			var damage := enemy.move_damage()
+			var heavy := enemy.move == "heavy"
+			enemy.pick_move(haste)
 			var start := enemy.position.x
 			var lunge := enemy.create_tween()
 			lunge.tween_property(enemy, "position:x", start - 40, 0.08)
 			lunge.tween_property(enemy, "position:x", start, 0.14)
 			var before := player.hp
-			player.take_damage(enemy.attack, Color(1, 0.35, 0.3))
+			player.take_damage(damage, Color(1, 0.35, 0.3), heavy)
 			taken += before - player.hp
-			player_hit.emit(enemy, enemy.attack)
+			player_hit.emit(enemy, damage)
 			enemy.queue_redraw()
 			await get_tree().create_timer(0.35).timeout
 	return taken

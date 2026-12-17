@@ -16,11 +16,18 @@ var hp := 1
 var body_color := Color.WHITE
 var is_player := false
 var is_boss := false
-## Damage this fighter deals when it attacks. Only used by enemies.
+## An enemy's light hit. Its next move (see GameData.ATTACKS) multiplies it.
 var attack := 0
-## Enemies attack when the countdown reaches 0, then it resets to `cooldown`.
-var cooldown := 3
-var countdown := 3
+## How often this enemy picks each move, e.g. {"light": 4, "heavy": 2}.
+var moves := {"light": 1}
+## The move it is winding up, and the turns until it lands.
+var move := "light"
+var countdown := 1
+## Turns added to every wind-up (the Time Warp relic).
+var slow := 0
+## What this enemy drops when it dies: coins for this run, and XP.
+var coins := 0
+var xp_value := 0.0
 ## Blocks damage before HP does.
 var shield := 0
 ## Burning enemies take `burn_damage` every time enemies act, for `burn_turns`.
@@ -131,6 +138,19 @@ func poison(damage: int, turns: int) -> void:
 	queue_redraw()
 
 
+## Damage the winding-up move will deal.
+func move_damage() -> int:
+	return maxi(1, roundi(attack * GameData.ATTACKS[move].mult))
+
+
+## Picks the next move at random by weight and starts its countdown.
+## `sooner` takes turns off the wait (never below 1).
+func pick_move(sooner := 0) -> void:
+	move = GameData.weighted_pick(moves)
+	countdown = maxi(1, GameData.ATTACKS[move].turns + slow - sooner)
+	queue_redraw()
+
+
 ## Pushes the next attack back.
 func freeze(turns: int) -> void:
 	countdown += turns
@@ -211,14 +231,19 @@ func _draw() -> void:
 	_text(font, Vector2(-60, top - 33), hp_text, 12, Color(1, 1, 1, 0.9))
 	_text(font, Vector2(-60, top - 50), display_name, 15, Color.WHITE)
 	if not is_player:
-		# Countdown to this enemy's next attack, under its feet.
+		# Countdown to this enemy's next attack, under its feet, coloured by
+		# how hard it will hit, with the damage beside it.
+		var info: Dictionary = GameData.ATTACKS[move]
 		var danger := countdown <= 1
 		var at := Vector2(0, 19)
 		var pulse := 1.0 + (0.12 * sin(_time * 10.0) if danger else 0.0)
+		var badge: Color = info.color
+		if move == "light" and danger:
+			badge = Color(0.6, 0.3, 0.4)
 		draw_circle(at, 12.5 * pulse, Color(0.05, 0.04, 0.12, 0.9))
-		draw_circle(at, 10.5 * pulse, Color(0.9, 0.22, 0.25) if danger else Color(0.3, 0.26, 0.5))
+		draw_circle(at, 10.5 * pulse, badge)
 		draw_string(font, at + Vector2(-20, 5), str(countdown), HORIZONTAL_ALIGNMENT_CENTER, 40, 14)
-		_text(font, Vector2(-60, 46), "ATK " + GameData.short(attack), 10, Color(1, 0.7, 0.6))
+		_text(font, Vector2(-60, 46), "%s %s" % [info.name, GameData.short(move_damage())], 11 if move == "heavy" else 10, Color(1, 0.7, 0.6).lerp(Color(1, 0.35, 0.3), 0.0 if move == "light" else 0.6))
 
 
 ## How far hats, horns and crowns stick up above the body, so the hp bar

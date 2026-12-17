@@ -20,6 +20,12 @@ extends Node2D
 ## HP only comes back after a boss (GameData.BOSS_HEAL). Shield from any
 ## source falls away when the round ends.
 ##
+## Rounds 5 and 15 are mini bosses, 10 a big boss and 20 the final boss,
+## and bosses can bring escorts. Between bosses, after the 2nd or 3rd fight,
+## comes an encounter (merchant, stranger, ruins or library) where coins,
+## dropped by enemies during the run, buy card and skill upgrades, new
+## skills and new words.
+##
 ## The deck, the hero's look and gear come from the Profile autoload, set
 ## up on the start menu. Gear adds stats, pets act every few right answers,
 ## every cleared round pays gold, and every run drops new gear. Training
@@ -36,9 +42,7 @@ const STREAK_CAP := 15
 const CHAIN_STEP := 0.25
 const QUICK_TIME := 2.5
 const ATK_PER_LEVEL := 3
-## XP for clearing a normal round (split between its enemies) and a boss.
-const ROUND_XP := 10.0
-const BOSS_XP := 30.0
+## XP per kill is set by the track (Track.ROUND_XP, GameData.BOSS_TIERS).
 ## Hero level n needs XP_BASE * XP_GROWTH^(n-1) XP. Quick at first, then
 ## slower: with no XP bonus a full level of 20 rounds ends near Hero Lv 10.
 const XP_BASE := 8.0
@@ -90,6 +94,10 @@ var pet_charge := 0
 var bosses_beaten := 0
 var run_over := false
 var gold := 0                           # earned this run, paid out at the end
+## Coins drop from enemies and are spent in encounters during this run only.
+var coins := 0
+var encounter_at := 0                   # the round after which the next encounter comes
+var last_encounter := ""
 
 @onready var track: Track = %Track
 @onready var ui: CanvasLayer = %UI
@@ -169,6 +177,7 @@ func _start_run() -> void:
 		return {"title": b.name, "body": b.desc, "color": b.color, "tag": "BLESSING", "icon": ["blessing", id]})
 	var subtitle := "%s\nPick a blessing for this run" % Profile.deck().name
 	subtitle += "\nRounds %d-%d, a boss every %d rounds" % [GameData.global_round(stage, 1), GameData.global_round(stage, GameData.ROUNDS_PER_LEVEL), GameData.BOSS_EVERY]
+	subtitle += "\nEnemies drop coins. Spend them in encounters on the road."
 	var perk_names: Array[String] = []
 	for id in GameData.PERKS:
 		if progress.perk_level(id) > 0:
@@ -218,6 +227,9 @@ func _make_card(source: Dictionary) -> Dictionary:
 
 
 func _start_wave() -> void:
+	if wave % GameData.BOSS_EVERY == 1:
+		# The encounter of this stretch comes after its 2nd or 3rd fight.
+		encounter_at = wave + randi_range(1, 2)
 	track.spawn_wave(wave, 1 if blessing_id == "speed" else 0)
 	# Shield never carries over: what's left from the last round falls away.
 	track.player.clear_shield()
@@ -226,12 +238,10 @@ func _start_wave() -> void:
 		track.player.add_shield(start_shield)
 	if autoplay:
 		print("WAVE %d/%d  level %d  hp %d/%d  atk %d  hero_lv %d" % [wave, GameData.ROUNDS_PER_LEVEL, stage, track.player.hp, track.player.max_hp, atk, level])
-	if wave == GameData.ROUNDS_PER_LEVEL:
+	var tier := GameData.boss_tier(wave)
+	if tier != "":
 		Sfx.play("boss")
-		_announce("FINAL BOSS", Color(1, 0.4, 0.3))
-	elif wave % GameData.BOSS_EVERY == 0:
-		Sfx.play("boss")
-		_announce("BOSS ROUND", Color(1, 0.4, 0.3))
+		_announce(GameData.BOSS_TIERS[tier].label, Color(1, 0.4, 0.3) if tier != "mini" else Color(1, 0.65, 0.35))
 	else:
 		Sfx.play("wave")
 		_announce("Round %d" % GameData.global_round(stage, wave), Color.WHITE)
@@ -308,6 +318,8 @@ func _answer(side: int) -> void:
 	if not track.player.is_alive():
 		await _game_over()
 		return
+	if run_over:
+		return
 	await get_tree().create_timer(0.25).timeout
 	# A round clear brings a new word. If you also levelled up on that turn,
 	# the weapon/skill pick waits until after your next card, so the two
@@ -317,6 +329,8 @@ func _answer(side: int) -> void:
 		await _level_up_picks()
 	if wave_over:
 		await _wave_clear()
+	if run_over:
+		return
 	_next_card()
 
 
@@ -542,7 +556,10 @@ static func _word_core(part: String) -> String:
 # --- Leveling and rewards -------------------------------------------------
 
 func _on_enemy_killed(enemy: Fighter) -> void:
-	var gain := BOSS_XP if enemy.is_boss else ROUND_XP / track.wave_size
+	var gain := enemy.xp_value
+	if enemy.coins > 0:
+		coins += enemy.coins
+		enemy.float_text("+%d coins" % enemy.coins, UIKit.GOLD)
 	var bonus := 1.0 + (GameData.ability_value("brain", abilities.get("brain", 0)) + perk_value("scholar") + gear_value("xp")) / 100.0
 	xp += roundi(gain * bonus)
 	if relics.has("chain_reaction"):
@@ -591,12 +608,17 @@ func _level_up_picks(subtitle := "Pick a weapon, a skill or an upgrade") -> void
 			"weapon":
 				weapons.add_or_upgrade(offer.id)
 			_:
-				abilities[offer.id] = abilities.get(offer.id, 0) + 1
-				if offer.id == "vitality":
-					var gain := roundi(GameData.ability_value("vitality", abilities[offer.id]) * hp_scale)
-					track.player.max_hp += gain
-					track.player.queue_redraw()
+				_gain_ability(offer.id)
 		_update_hud()
+
+
+## One more level of a skill (level 1 if new).
+func _gain_ability(id: String) -> void:
+	abilities[id] = abilities.get(id, 0) + 1
+	if id == "vitality":
+		var gain := roundi(GameData.ability_value("vitality", abilities[id]) * hp_scale)
+		track.player.max_hp += gain
+		track.player.queue_redraw()
 
 
 ## What a level up can offer: a ready fusion first, then a mix of weapons
@@ -727,6 +749,8 @@ func _wave_clear() -> void:
 		await _level_cleared()
 		return
 	await _new_word_pick()
+	if wave == encounter_at:
+		await _encounter()
 	wave += 1
 	_start_wave()
 
@@ -736,15 +760,7 @@ func _wave_clear() -> void:
 func _new_word_pick() -> void:
 	var fresh := progress.take_fresh(pool, 1)
 	if fresh.is_empty():
-		var picks: Array = deck.duplicate()
-		picks.shuffle()
-		picks = picks.slice(0, 3)
-		var upgrade_options := picks.map(func(c: Dictionary) -> Dictionary:
-			var type: Dictionary = GameData.CARD_TYPES[c.type]
-			return {"title": c.word, "big": true, "tag": "%s  Lv %d > %d" % [type.name, c.power, c.power + 1],
-				"body": "means \"%s\"" % c.translation, "note": "This card gets 50% stronger.", "color": type.color})
-		var upgraded: Dictionary = picks[await choice.ask("Round %d cleared!" % GameData.global_round(stage, wave), "You know every word in the deck. Pick a card to level up.", upgrade_options)]
-		upgraded.power += 1
+		await _upgrade_card_pick("Round %d cleared!" % GameData.global_round(stage, wave), "You know every word in the deck. Pick a card to level up.")
 		return
 	var card: Dictionary = fresh[0].duplicate()
 	# The word after a boss comes one level stronger.
@@ -763,6 +779,231 @@ func _new_word_pick() -> void:
 	deck.append(card)
 	# The new word shows up right away so you practise it.
 	draw_pile.append(card)
+
+
+## Three cards from the deck to choose from; the picked one levels up.
+func _upgrade_card_pick(title: String, subtitle: String) -> void:
+	var picks: Array = deck.duplicate()
+	picks.shuffle()
+	picks = picks.slice(0, 3)
+	var options := picks.map(func(c: Dictionary) -> Dictionary:
+		var type: Dictionary = GameData.CARD_TYPES[c.type]
+		return {"title": c.word, "big": true, "tag": "%s  Lv %d > %d" % [type.name, c.power, c.power + 1],
+			"body": "means \"%s\"" % c.translation, "note": "This card gets 50% stronger.", "color": type.color})
+	var upgraded: Dictionary = picks[await choice.ask(title, subtitle, options)]
+	upgraded.power += 1
+	_update_hud()
+
+
+# --- Encounters -----------------------------------------------------------
+
+## A random encounter between fights, never the same kind twice in a row.
+func _encounter() -> void:
+	var weights := {}
+	for id in GameData.ENCOUNTERS:
+		if id != last_encounter:
+			weights[id] = GameData.ENCOUNTERS[id].weight
+	var id := GameData.weighted_pick(weights)
+	last_encounter = id
+	Sfx.play("reward")
+	if autoplay:
+		print("ENCOUNTER %s after round %d  coins %d" % [id, wave, coins])
+	match id:
+		"merchant":
+			await _merchant()
+		"stranger":
+			await _stranger()
+		"ruins":
+			await _ruins()
+		"library":
+			await _library()
+	_update_hud()
+
+
+func _encounter_subtitle(id: String, extra := "") -> String:
+	return "%s\nYou have %d coins.%s" % [GameData.ENCOUNTERS[id].text, coins, extra]
+
+
+## The merchant sells one of each kind of upgrade. Buy as many as you can
+## pay for, then leave.
+func _merchant() -> void:
+	var stock: Array[Dictionary] = []
+	for kind in ["card_up", "word", "skill_up", "skill_new"]:
+		var item := _shop_item(kind)
+		if not item.is_empty():
+			stock.append(item)
+	var extra := ""
+	while true:
+		var options := stock.map(_shop_option)
+		options.append({"title": "Leave", "body": "Back on the road.", "color": Color(0.5, 0.58, 0.68)})
+		var pick: int = await choice.ask("Merchant", _encounter_subtitle("merchant", extra), options)
+		if pick >= stock.size():
+			break
+		var item: Dictionary = stock[pick]
+		if item.price > coins:
+			extra = "\nNot enough coins for that."
+			continue
+		extra = ""
+		stock.remove_at(pick)
+		await _buy(item)
+	_return_unsold(stock)
+
+
+## The stranger offers one deal at half price, or a few coins for a chat.
+func _stranger() -> void:
+	var kinds := ["card_up", "word", "skill_up", "skill_new"]
+	kinds.shuffle()
+	var item := {}
+	for kind in kinds:
+		item = _shop_item(kind)
+		if not item.is_empty():
+			break
+	item.price = int(item.price / 2)
+	var gift := 8
+	var extra := ""
+	while true:
+		var deal := _shop_option(item)
+		deal.tag = "HALF PRICE  %d coins" % item.price
+		var options := [deal, {"title": "Chat", "tag": "+%d coins" % gift, "color": Color(0.55, 0.7, 0.95),
+			"body": "Swap stories. The stranger pays you for news from the road."}]
+		var pick: int = await choice.ask("Stranger", _encounter_subtitle("stranger", extra), options)
+		if pick == 1:
+			coins += gift
+			Sfx.play("coins")
+			_return_unsold([item])
+			return
+		if item.price > coins:
+			extra = "\nNot enough coins for that."
+			continue
+		await _buy(item)
+		return
+
+
+## Explore for treasure, or play it safe.
+func _ruins() -> void:
+	var options := [
+		{"title": "Explore", "color": Color(0.85, 0.65, 0.3), "body": "Could be treasure, could be an old trick card, could be a trap."},
+		{"title": "Walk past", "tag": "+5 coins", "color": Color(0.5, 0.58, 0.68), "body": "A few coins lie by the road."}]
+	if await choice.ask("Ruins", _encounter_subtitle("ruins"), options) == 1:
+		coins += 5
+		return
+	var roll := randf()
+	var title := ""
+	var body := ""
+	if roll < 0.45:
+		var found := randi_range(20, 35)
+		coins += found
+		Sfx.play("coins")
+		title = "Treasure!"
+		body = "You find %d coins." % found
+	elif roll < 0.75:
+		var picks: Array = deck.duplicate()
+		picks.shuffle()
+		var names: Array[String] = []
+		for card in picks.slice(0, 2):
+			card.power += 1
+			names.append(card.word)
+		title = "Ancient tablet"
+		body = "Old writing makes two of your cards stronger: %s." % ", ".join(PackedStringArray(names))
+	else:
+		var hurt := maxi(1, mini(track.player.hp - 1, roundi(track.player.max_hp * 0.1)))
+		track.player.take_damage(hurt, Color(1, 0.35, 0.3))
+		title = "Trap!"
+		body = "A falling stone hits you for %d HP." % hurt
+	await choice.ask(title, "", [{"title": "Onward", "body": body, "color": GameData.ENCOUNTERS.ruins.color}])
+
+
+## Study a card for free, or sell your notes for coins.
+func _library() -> void:
+	var options := [
+		{"title": "Study", "tag": "FREE", "color": GameData.ENCOUNTERS.library.color, "body": "Level up one of your cards."},
+		{"title": "Sell old notes", "tag": "+15 coins", "color": UIKit.GOLD, "body": "The librarian buys your scribbles."}]
+	if await choice.ask("Old Library", _encounter_subtitle("library"), options) == 0:
+		await _upgrade_card_pick("Study", "Pick a card to level up.")
+	else:
+		coins += 15
+		Sfx.play("coins")
+
+
+## One thing a shop can sell, or {} if there is nothing of that kind.
+##   card_up: level up a card you pick.  word: a new word, one level up.
+##   skill_up: a level for a skill you have.  skill_new: a skill you lack.
+func _shop_item(kind: String) -> Dictionary:
+	var item := {"kind": kind, "price": GameData.PRICES[kind]}
+	match kind:
+		"card_up":
+			if deck.is_empty():
+				return {}
+		"word":
+			# A bought word comes one level up. Once every word is in the
+			# deck, it is a stronger copy of one you have.
+			var fresh := progress.take_fresh(pool, 1)
+			var card: Dictionary
+			if fresh.is_empty():
+				card = deck.pick_random().duplicate()
+				card.power += 1
+			else:
+				card = _make_card(fresh[0])
+				card.power = 2
+				item["fresh"] = fresh[0]
+			item["card"] = card
+		"skill_up":
+			var owned := abilities.keys().filter(func(id: String) -> bool: return abilities[id] < GameData.MAX_ABILITY_LEVEL)
+			if owned.is_empty():
+				return {}
+			item["id"] = owned.pick_random()
+		"skill_new":
+			var unowned := GameData.ABILITIES.keys().filter(func(id: String) -> bool: return not abilities.has(id))
+			if unowned.is_empty():
+				return {}
+			item["id"] = unowned.pick_random()
+	return item
+
+
+func _shop_option(item: Dictionary) -> Dictionary:
+	var option := {"tag": "%d coins" % item.price}
+	if item.price > coins:
+		option["note"] = "You need %d more coins." % (item.price - coins)
+	match item.kind:
+		"card_up":
+			option.merge({"title": "Sharpen a card", "body": "Pick a card to level up. It gets 50% stronger.", "color": Color(0.95, 0.75, 0.25)})
+		"word":
+			var card: Dictionary = item.card
+			var type: Dictionary = GameData.CARD_TYPES[card.type]
+			option.merge({"title": "%s  =  %s" % [card.word, card.translation], "color": type.color,
+				"body": "A new %s word card, already Lv %d." % [type.name, card.power]})
+		"skill_up":
+			var a: Dictionary = GameData.ABILITIES[item.id]
+			var next: int = abilities[item.id] + 1
+			option.merge({"title": "%s Lv %d > %d" % [a.name, next - 1, next], "color": a.color, "body": GameData.ability_text(item.id, next)})
+		"skill_new":
+			var a: Dictionary = GameData.ABILITIES[item.id]
+			option.merge({"title": "New skill: %s" % a.name, "color": a.color, "body": GameData.ability_text(item.id, 1)})
+	return option
+
+
+func _buy(item: Dictionary) -> void:
+	coins -= item.price
+	Sfx.play("coins")
+	match item.kind:
+		"card_up":
+			await _upgrade_card_pick("Sharpen a card", "Pick a card to level up.")
+		"word":
+			deck.append(item.card)
+			draw_pile.append(item.card)
+			item.erase("fresh")
+			_announce("New word: %s" % item.card.word, UIKit.GOLD)
+		"skill_up", "skill_new":
+			_gain_ability(item.id)
+			_announce("%s %d" % [GameData.ABILITIES[item.id].name, abilities[item.id]], GameData.ABILITIES[item.id].color)
+	_update_hud()
+
+
+## Words that were offered but not bought go back into the pool.
+func _return_unsold(items: Array) -> void:
+	for item in items:
+		if item.has("fresh"):
+			pool.append(item.fresh)
 
 
 ## After a boss: a permanent perk that stays for every future run.
