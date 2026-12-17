@@ -1560,10 +1560,17 @@ func _build_profile() -> void:
 	for id in GameData.PERKS:
 		var lv := _progress.perk_level(id)
 		if lv > 0:
-			perk_lines.append("%s %d:  %s" % [GameData.PERKS[id].name, lv, GameData.perk_text(id, lv)])
-	var perks := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
-	perks.add_child(UIKit.label("\n".join(PackedStringArray(perk_lines)) if not perk_lines.is_empty()
-		else "Beat a boss (every 5th round) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
+			var perk: Dictionary = GameData.PERKS[id]
+			var perk_row := UIKit.hbox(14)
+			perk_row.add_child(GameIcon.badge("perk", id, perk.color, 64))
+			var text := UIKit.vbox(0)
+			UIKit.expand(text)
+			text.add_child(UIKit.label("%s %d" % [perk.name, lv], 22))
+			text.add_child(UIKit.label(GameData.perk_text(id, lv), 18, UIKit.TEXT_DIM, true))
+			perk_row.add_child(text)
+			perk_rows.add_child(perk_row)
+	if perk_rows.get_child_count() == 0:
+		perk_rows.add_child(UIKit.label("Beat a boss (every 5th round) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
 	body.add_child(perks)
 
 	body.add_child(_section("Recent runs"))

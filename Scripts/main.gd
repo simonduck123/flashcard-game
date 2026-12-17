@@ -7,8 +7,8 @@ extends Node2D
 ## fire and so on. Right answers in a row build a streak multiplier, and
 ## the same card type twice in a row is a chain. Enemies count down and hit
 ## back. Kills give XP, every level up offers a new or upgraded ability, and
-## every cleared round lets you pick a new word card. Each run starts with a
-## blessing that changes how words are asked, and the starting words are
+## every cleared round lets you pick a new word card. Each card asks its word
+## in a random direction, and the starting words are
 ## the ones you have seen least lately, so no two runs feel the same.
 ##
 ## A run is one global level (see GameData.level_mult): 20 rounds, with a
@@ -169,13 +169,7 @@ func _start_run() -> void:
 	_apply_gear()
 	_update_hud()
 
-	var ids: Array = GameData.BLESSINGS.keys()
-	ids.shuffle()
-	ids = ids.slice(0, 3)
-	var options := ids.map(func(id: String) -> Dictionary:
-		var b: Dictionary = GameData.BLESSINGS[id]
-		return {"title": b.name, "body": b.desc, "color": b.color, "tag": "BLESSING", "icon": ["blessing", id]})
-	var subtitle := "%s\nPick a blessing for this run" % Profile.deck().name
+	var subtitle: String = Profile.deck().name
 	subtitle += "\nRounds %d-%d, a boss every %d rounds" % [GameData.global_round(stage, 1), GameData.global_round(stage, GameData.ROUNDS_PER_LEVEL), GameData.BOSS_EVERY]
 	subtitle += "\nEnemies drop coins. Spend them in encounters on the road."
 	var perk_names: Array[String] = []
@@ -230,7 +224,7 @@ func _start_wave() -> void:
 	if wave % GameData.BOSS_EVERY == 1:
 		# The encounter of this stretch comes after its 2nd or 3rd fight.
 		encounter_at = wave + randi_range(1, 2)
-	track.spawn_wave(wave, 1 if blessing_id == "speed" else 0)
+	track.spawn_wave(wave)
 	# Shield never carries over: what's left from the last round falls away.
 	track.player.clear_shield()
 	var start_shield := roundi((GameData.ability_value("iron", abilities.get("iron", 0)) + perk_value("armor") + gear_value("shield")) * hp_scale)
