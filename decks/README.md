@@ -13,7 +13,10 @@ merci,thank you,Merci beaucoup !
 ```
 
 - Only `word` and `translation` are needed. A deck needs at least 8 words.
-- `example` is a sentence that contains the word. It adds fill-the-gap questions.
+- `example` is a sentence that contains the word.
+- `# gaps: on` turns on fill-the-gap questions built from the `example` sentences. It is off by
+  default, because a blank like "My sister is ___" can often be filled by both answers. Turn it
+  on only when each sentence fits just one word.
 - `power` and `multiplier` are optional numbers and default to 1.
 - The `# key: value` lines at the top are optional. Without them the deck is named after its file.
 - Put a cell in double quotes if it contains a comma.

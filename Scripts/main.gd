@@ -54,7 +54,6 @@ var pool: Array[Dictionary] = []        # words not in the deck yet
 var deck: Array[Dictionary] = []        # this run's cards
 var draw_pile: Array[Dictionary] = []
 var progress := WordProgress.new()
-var blessing_id := "classic"
 var abilities := {}                     # ability id -> level
 var level := 1
 var xp := 0
@@ -178,28 +177,16 @@ func _start_run() -> void:
 	if not perk_names.is_empty():
 		subtitle += "\nPermanent perks: " + ", ".join(PackedStringArray(perk_names))
 	_apply_training()
-	blessing_id = ids[await choice.ask("Level %d" % stage, subtitle, options)]
 
-	var start_size := START_DECK
-	match blessing_id:
-		"classic":
-			pending_levels += 1
-		"glass":
-			track.player.max_hp -= roundi(40 * hp_scale)
-			track.player.hp = track.player.max_hp
-		"fire":
-			abilities["kindling"] = 1
-		"speed":
-			abilities["quick"] = 2
-		"big_deck":
-			start_size += 4
-	for card in progress.take_fresh(pool, start_size):
+	# Every run starts with one free skill.
+	pending_levels += 1
+	for card in progress.take_fresh(pool, START_DECK):
 		deck.append(_make_card(card))
 
 	# Show this run's words once before the fight, so it's a little lesson too.
 	var lines := deck.map(func(c: Dictionary) -> String: return "%s  =  %s" % [c.word, c.translation])
-	await choice.ask("Your words", "%s run. These are your cards:" % GameData.BLESSINGS[blessing_id].name,
-		[{"title": "Let's go", "body": "\n".join(PackedStringArray(lines)), "color": GameData.BLESSINGS[blessing_id].color}])
+	await choice.ask("Level %d" % stage, subtitle + "\n\nThese are your cards:",
+		[{"title": "Let's go", "body": "\n".join(PackedStringArray(lines)), "color": Color(0.5, 0.58, 0.68)}])
 	await _pick_starting_weapon()
 	if OS.get_cmdline_user_args().has("--fusion-test"):
 		# Testing aid: start with a fusion ready.
@@ -226,7 +213,7 @@ func _pick_starting_weapon() -> void:
 ## A copy of a CSV card for this run, with a random type.
 func _make_card(source: Dictionary) -> Dictionary:
 	var card := source.duplicate()
-	card["type"] = GameData.random_card_type("fire" if blessing_id == "fire" else "")
+	card["type"] = GameData.random_card_type()
 	return card
 
 
@@ -316,7 +303,7 @@ func _answer(side: int) -> void:
 	await weapons.after_card(correct, card)
 	if not track.living().is_empty():
 		await get_tree().create_timer(0.2).timeout
-		var ticks := 2 if not correct and blessing_id != "big_deck" else 1
+		var ticks := 2 if not correct else 1
 		await track.enemy_phase(ticks)
 	if not track.player.is_alive():
 		await _game_over()
@@ -441,10 +428,6 @@ func card_scale(card: Dictionary) -> float:
 
 func damage_bonus() -> float:
 	var bonus := 1.0 + (GameData.ability_value("sharp", abilities.get("sharp", 0)) + gear_value("damage")) / 100.0
-	if blessing_id == "sentence":
-		bonus += 0.3
-	elif blessing_id == "glass":
-		bonus += 0.6
 	if relics.has("berserker"):
 		bonus += 1.5 * (1.0 - float(track.player.hp) / float(track.player.max_hp))
 	return bonus
@@ -468,12 +451,14 @@ func _miss(card: Dictionary) -> void:
 
 # --- Questions ------------------------------------------------------------
 
-## Builds a two answer question for a card. The style depends on the run's
-## blessing: meaning (German to English), reverse (English to German) or
-## gap (fill the blank in the example sentence).
+## Builds a two answer question for a card. The style is rolled fresh for
+## every card: meaning (learning language to native), reverse (native to
+## learning language) or gap (fill the blank in the example sentence).
 func _make_question(card: Dictionary) -> Dictionary:
-	var modes: Dictionary = GameData.BLESSINGS[blessing_id].modes.duplicate()
-	var gap := _gap_sentence(card)
+	var modes: Dictionary = GameData.QUESTION_MODES.duplicate()
+	# Gaps only for decks that turn them on: a blank like "My sister is ___"
+	# often fits both answers, so the built in decks stick to word pairs.
+	var gap := _gap_sentence(card) if Profile.deck().get("gaps", false) else ""
 	if gap.is_empty():
 		modes.erase("gap")
 	var other := _distractor(card)
@@ -559,8 +544,6 @@ static func _word_core(part: String) -> String:
 func _on_enemy_killed(enemy: Fighter) -> void:
 	var gain := BOSS_XP if enemy.is_boss else ROUND_XP / track.wave_size
 	var bonus := 1.0 + (GameData.ability_value("brain", abilities.get("brain", 0)) + perk_value("scholar") + gear_value("xp")) / 100.0
-	if blessing_id == "reverse":
-		bonus += 0.4
 	xp += roundi(gain * bonus)
 	if relics.has("chain_reaction"):
 		_explode.call_deferred(enemy.center(), roundi(enemy.max_hp * 0.5))
@@ -770,8 +753,6 @@ func _new_word_pick() -> void:
 	var types: Array = GameData.CARD_TYPES.keys()
 	types.shuffle()
 	types = types.slice(0, 3)
-	if blessing_id == "fire" and not types.has("fire"):
-		types[0] = "fire"
 	var options := types.map(func(id: String) -> Dictionary:
 		var type: Dictionary = GameData.CARD_TYPES[id]
 		return {"title": type.name, "tag": "POWER", "body": type.help, "color": type.color})
@@ -1188,7 +1169,7 @@ func _update_streak() -> void:
 	var next := ""
 	if draw_pile.size() > 0:
 		next = "   Next: %s" % GameData.CARD_TYPES[draw_pile.back().type].name
-	_footer.text = "%s   Deck %d%s   Gold %d" % [GameData.BLESSINGS[blessing_id].name, deck.size(), next, gold]
+	_footer.text = "Deck %d%s   Gold %d" % [deck.size(), next, gold]
 	if not pet.is_empty():
 		_footer.text += "   %s %d/%d" % [pet.name, pet_charge, pet.pet.every]
 
