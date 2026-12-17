@@ -1,6 +1,6 @@
 class_name ChoicePanel
 extends Control
-## A full screen "pick one" overlay. Used for the run blessing, level up
+## A full screen "pick one" overlay. Used for the run intro, level up
 ## abilities, the new card after each wave and the end of a run.
 ## Each option is a big tappable tile, stacked for a portrait screen.
 
