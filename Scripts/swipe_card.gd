@@ -29,6 +29,12 @@ func setup(card: Dictionary, question: Dictionary) -> SwipeCard:
 
 	add_child(make_panel(type.color, Color(0.98, 0.95, 0.88)))
 
+	# A big faded picture of the card's power behind the word.
+	var mark := GameIcon.make("card", card.type, 210)
+	mark.modulate.a = 0.13
+	mark.position = (CARD_SIZE - mark.size) / 2 + Vector2(0, 18)
+	add_child(mark)
+
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -42,6 +48,8 @@ func setup(card: Dictionary, question: Dictionary) -> SwipeCard:
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(top)
+	top.add_theme_constant_override("separation", 8)
+	top.add_child(GameIcon.make("card", card.type, 52))
 	var badge := label(type.name, 22, type.color)
 	badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(badge)
@@ -59,10 +67,6 @@ func setup(card: Dictionary, question: Dictionary) -> SwipeCard:
 	word.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	word.custom_minimum_size.x = CARD_SIZE.x - 50
 	box.add_child(word)
-
-	var info := label(type.info, 18, Color(0.15, 0.12, 0.1, 0.6))
-	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(info)
 
 	# Tints the card toward the side it is being dragged to.
 	_glow = Panel.new()

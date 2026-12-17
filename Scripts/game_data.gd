@@ -1,6 +1,6 @@
 class_name GameData
 extends RefCounted
-## All the tuning tables for a run: card types, abilities, run blessings and
+## All the tuning tables for a run: card types, abilities, question mix and
 ## enemies. Kept in one place so balancing never means hunting through code.
 
 ## What a card does when its word is answered correctly.
@@ -33,18 +33,11 @@ const ABILITIES := {
 }
 const MAX_ABILITY_LEVEL := 3
 
-## One blessing is picked at the start of every run. It changes how the
-## words are asked and gives a perk, so runs play differently.
-## modes: how often each question style shows up.
-const BLESSINGS := {
-	"classic": {"name": "Classic", "desc": "Mostly German to English. Start with one free ability.", "modes": {"meaning": 7, "reverse": 2, "gap": 1}, "color": Color(0.5, 0.58, 0.68)},
-	"reverse": {"name": "Mirror Run", "desc": "Cards show English, you pick the German. +40% XP.", "modes": {"meaning": 1, "reverse": 8, "gap": 1}, "color": Color(0.2, 0.5, 0.92)},
-	"sentence": {"name": "Story Run", "desc": "Fill the gap in real sentences. +30% damage.", "modes": {"meaning": 3, "reverse": 2, "gap": 6}, "color": Color(0.62, 0.32, 0.88)},
-	"glass": {"name": "Glass Cannon", "desc": "+60% damage but only 60 max HP.", "modes": {"meaning": 5, "reverse": 3, "gap": 2}, "color": Color(0.86, 0.26, 0.2)},
-	"fire": {"name": "Wildfire", "desc": "Start with Kindling, and every new card might be FIRE.", "modes": {"meaning": 5, "reverse": 3, "gap": 2}, "color": Color(0.96, 0.5, 0.1)},
-	"big_deck": {"name": "Big Deck", "desc": "Start with 4 extra words. Wrong answers hurt less.", "modes": {"meaning": 5, "reverse": 3, "gap": 2}, "color": Color(0.22, 0.72, 0.4)},
-	"speed": {"name": "Speed Run", "desc": "Start with Quick Draw 2. Enemies act a little faster.", "modes": {"meaning": 6, "reverse": 3, "gap": 1}, "color": Color(0.3, 0.85, 0.85)},
-}
+## How often each question style shows up. Every card rolls again, so you
+## answer in your own language one time and in the one you're learning the
+## next. meaning: learning to native, reverse: native to learning,
+## gap: fill the blank in an example sentence, only in decks with "# gaps: on".
+const QUESTION_MODES := {"meaning": 45, "reverse": 45, "gap": 10}
 
 ## Enemy looks and stats, relative to the round's base numbers.
 ## moves: how often it picks each attack (see ATTACKS).
