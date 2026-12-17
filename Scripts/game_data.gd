@@ -47,21 +47,90 @@ const BLESSINGS := {
 }
 
 ## Enemy looks and stats, relative to the round's base numbers.
-## cd: how many of your cards before it attacks.
+## moves: how often it picks each attack (see ATTACKS).
 const ENEMIES := {
-	"slime": {"name": "Slime", "color": Color(0.35, 0.75, 0.4), "hp": 1.0, "atk": 1.0, "cd": 3},
-	"bat": {"name": "Bat", "color": Color(0.5, 0.35, 0.7), "hp": 0.6, "atk": 0.7, "cd": 2},
-	"goblin": {"name": "Goblin", "color": Color(0.7, 0.5, 0.25), "hp": 0.9, "atk": 1.2, "cd": 3},
-	"golem": {"name": "Golem", "color": Color(0.55, 0.55, 0.6), "hp": 1.7, "atk": 1.5, "cd": 4},
-	"imp": {"name": "Imp", "color": Color(0.85, 0.3, 0.3), "hp": 0.75, "atk": 0.9, "cd": 2},
+	"slime": {"name": "Slime", "color": Color(0.35, 0.75, 0.4), "hp": 1.0, "atk": 1.0, "moves": {"light": 4, "medium": 4, "heavy": 2}},
+	"bat": {"name": "Bat", "color": Color(0.5, 0.35, 0.7), "hp": 0.6, "atk": 0.7, "moves": {"light": 7, "medium": 3, "heavy": 0}},
+	"goblin": {"name": "Goblin", "color": Color(0.7, 0.5, 0.25), "hp": 0.9, "atk": 1.2, "moves": {"light": 4, "medium": 4, "heavy": 2}},
+	"golem": {"name": "Golem", "color": Color(0.55, 0.55, 0.6), "hp": 1.7, "atk": 1.5, "moves": {"light": 1, "medium": 3, "heavy": 6}},
+	"imp": {"name": "Imp", "color": Color(0.85, 0.3, 0.3), "hp": 0.75, "atk": 0.9, "moves": {"light": 6, "medium": 3, "heavy": 1}},
 }
-const BOSSES := [
-	{"name": "Ogre", "color": Color(0.75, 0.3, 0.3)},
-	{"name": "Witch", "color": Color(0.45, 0.25, 0.6)},
-	{"name": "Dragon", "color": Color(0.2, 0.55, 0.35)},
+
+## Enemy attacks. Every time an enemy has attacked it picks its next move:
+## a light hit next turn, a medium hit in 2 turns or a heavy hit in 3. The
+## longer the wait, the harder it hits, so you can race to kill it first.
+## mult is times the enemy's light hit.
+const ATTACKS := {
+	"light": {"name": "Hit", "turns": 1, "mult": 1.0, "color": Color(0.3, 0.26, 0.5)},
+	"medium": {"name": "Smash", "turns": 2, "mult": 2.5, "color": Color(0.85, 0.5, 0.15)},
+	"heavy": {"name": "HEAVY", "turns": 3, "mult": 4.5, "color": Color(0.9, 0.22, 0.25)},
+}
+## An enemy's light hit, as a share of its round's attack number. Picked so
+## the average damage per turn stays near the old one-hit-every-3-turns.
+const LIGHT_HIT := 0.25
+
+## Bosses. Rounds 5 and 15 are mini bosses, round 10 a big boss and round
+## 20, the last of the level, the final boss. Bosses bring escorts: weaker
+## enemies of the listed kinds that stand in front of them.
+##   hp, atk: times a normal enemy of that round.
+##   escorts: [fewest, most] escorts.  scale: drawn size.
+##   coins, xp: dropped when the boss dies.
+const BOSS_TIERS := {
+	"mini": {"label": "MINI BOSS", "hp": 2.0, "atk": 1.15, "escorts": [0, 1], "scale": 1.9, "coins": 20, "xp": 25.0,
+		"moves": {"light": 4, "medium": 4, "heavy": 2}},
+	"big": {"label": "BIG BOSS", "hp": 4.0, "atk": 1.8, "escorts": [1, 2], "scale": 2.2, "coins": 30, "xp": 35.0,
+		"moves": {"light": 3, "medium": 4, "heavy": 3}},
+	"final": {"label": "FINAL BOSS", "hp": 5.5, "atk": 2.25, "escorts": [2, 2], "scale": 2.25, "coins": 30, "xp": 40.0,
+		"moves": {"light": 3, "medium": 3, "heavy": 4}},
+}
+const MINI_BOSSES := [
+	{"name": "Goblin Chief", "kind": "goblin", "color": Color(0.8, 0.45, 0.15), "escorts": ["goblin", "bat"]},
+	{"name": "Stone Golem", "kind": "golem", "color": Color(0.5, 0.5, 0.62), "escorts": ["slime", "imp"]},
+	{"name": "Imp Lord", "kind": "imp", "color": Color(0.7, 0.15, 0.3), "escorts": ["imp", "bat"]},
 ]
+const BIG_BOSSES := [
+	{"name": "Ogre", "kind": "ogre", "color": Color(0.75, 0.3, 0.3), "escorts": ["goblin", "golem"]},
+	{"name": "Witch", "kind": "witch", "color": Color(0.45, 0.25, 0.6), "escorts": ["bat", "imp"]},
+]
+const FINAL_BOSSES := [
+	{"name": "Dragon", "kind": "dragon", "color": Color(0.2, 0.55, 0.35), "escorts": ["imp", "golem", "bat"]},
+]
+## Escorts are this much of a normal enemy's HP and attack.
+const ESCORT_HP := 0.45
+const ESCORT_ATK := 0.6
 ## Every 5th round is a boss.
 const BOSS_EVERY := 5
+
+
+## "" for a normal round, else "mini", "big" or "final".
+static func boss_tier(round_in_level: int) -> String:
+	if round_in_level % BOSS_EVERY != 0:
+		return ""
+	if round_in_level >= ROUNDS_PER_LEVEL:
+		return "final"
+	return "big" if round_in_level % (BOSS_EVERY * 2) == 0 else "mini"
+
+
+## --- Encounters and coins -------------------------------------------------
+## Between bosses there are 4 normal fights. After the 2nd or 3rd of them
+## (picked at random) comes an encounter. Coins drop from enemies and are
+## spent in encounters. They belong to this run only and are gone when it
+## ends, unlike gold.
+## Coins a normal round drops, split between its enemies, and per escort.
+const ROUND_COINS := 8
+const ESCORT_COINS := 3
+const ENCOUNTERS := {
+	"merchant": {"name": "Merchant", "weight": 4, "color": Color(0.95, 0.75, 0.25),
+		"text": "A travelling merchant opens a cart full of wares."},
+	"stranger": {"name": "Stranger", "weight": 2, "color": Color(0.55, 0.7, 0.95),
+		"text": "A hooded stranger waves you over to the side of the road."},
+	"ruins": {"name": "Ruins", "weight": 2, "color": Color(0.6, 0.55, 0.45),
+		"text": "Crumbling ruins. Something glints between the stones."},
+	"library": {"name": "Old Library", "weight": 2, "color": Color(0.45, 0.8, 0.6),
+		"text": "Dusty shelves full of old word books."},
+}
+## Merchant prices in coins. The stranger sells one of these at half price.
+const PRICES := {"card_up": 15, "word": 25, "skill_up": 30, "skill_new": 45}
 
 
 static func ability_text(id: String, level: int) -> String:
