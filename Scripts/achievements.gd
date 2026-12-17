@@ -7,7 +7,8 @@ extends RefCounted
 
 ## id -> {name, desc (with %s for the goal), stat, steps, then, color}.
 ## `steps` are the first goals; after the last one the goal grows by `then`
-## each tier. `stat` says which number it counts, see Profile.achievement_stat.
+## each tier, or is multiplied by `times` for numbers that grow very fast,
+## like gold. `stat` says which number it counts, see Profile.achievement_stat.
 const LIST := {
 	"words": {"name": "Word Collector", "desc": "Learn %s words", "stat": "words",
 		"steps": [10, 25, 50, 100], "then": 100, "color": UIKit.GREEN},
@@ -21,8 +22,10 @@ const LIST := {
 		"steps": [10, 25, 50, 100], "then": 100, "color": UIKit.ORANGE},
 	"streak": {"name": "Dedicated", "desc": "Reach a %s day streak", "stat": "streak",
 		"steps": [3, 7, 14, 30, 60, 100, 200, 365], "then": 365, "color": UIKit.PINK},
+	"gold": {"name": "Gold Digger", "desc": "Collect %s gold", "stat": "gold",
+		"steps": [100, 1000, 10000, 100000], "times": 10, "color": Color(1.0, 0.85, 0.35)},
 	"chests": {"name": "Treasure Hunter", "desc": "Open %s chests", "stat": "chests",
-		"steps": [5, 25, 50, 100], "then": 100, "color": UIKit.GOLD},
+		"steps": [5, 25, 50, 100], "then": 100, "color": UIKit.TEAL},
 }
 
 ## Gold for claiming tier `tier` (0 = the first) before the level bonus:
@@ -37,6 +40,8 @@ static func goal(id: String, tier: int) -> int:
 	var steps: Array = a.steps
 	if tier < steps.size():
 		return steps[tier]
+	if a.has("times"):
+		return int(minf(steps[-1] * pow(a.times, tier - steps.size() + 1), 1e18))
 	return steps[-1] + (tier - steps.size() + 1) * int(a.then)
 
 
