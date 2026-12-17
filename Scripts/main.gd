@@ -166,7 +166,7 @@ func _start_run() -> void:
 	ids = ids.slice(0, 3)
 	var options := ids.map(func(id: String) -> Dictionary:
 		var b: Dictionary = GameData.BLESSINGS[id]
-		return {"title": b.name, "body": b.desc, "color": b.color, "tag": "BLESSING"})
+		return {"title": b.name, "body": b.desc, "color": b.color, "tag": "BLESSING", "icon": ["blessing", id]})
 	var subtitle := "%s\nPick a blessing for this run" % Profile.deck().name
 	subtitle += "\nRounds %d-%d, a boss every %d rounds" % [GameData.global_round(stage, 1), GameData.global_round(stage, GameData.ROUNDS_PER_LEVEL), GameData.BOSS_EVERY]
 	var perk_names: Array[String] = []
@@ -204,7 +204,7 @@ func _pick_starting_weapon() -> void:
 	ids = ids.slice(0, 3)
 	var options := ids.map(func(id: String) -> Dictionary:
 		return {"title": GameData.WEAPONS[id].name, "body": GameData.weapon_text(id, 1),
-			"color": GameData.WEAPONS[id].color, "tag": "WEAPON", "note": WEAPON_NOTE})
+			"color": GameData.WEAPONS[id].color, "tag": "WEAPON", "note": WEAPON_NOTE, "icon": ["weapon", id]})
 	var id: String = ids[await choice.ask("Pick a weapon", "It fires on its own while you answer", options)]
 	weapons.add_or_upgrade(id)
 	_update_hud()
@@ -664,7 +664,7 @@ func _offer_option(offer: Dictionary) -> Dictionary:
 		"fusion":
 			var f: Dictionary = GameData.FUSIONS[offer.id]
 			var parts: Array = f.parts.map(func(p: String) -> String: return GameData.WEAPONS[p].name)
-			return {"title": f.name, "tag": "FUSION", "color": f.color, "big": true,
+			return {"title": f.name, "tag": "FUSION", "color": f.color, "big": true, "icon": ["weapon", offer.id],
 				"body": "%s + %s\n%s" % [parts[0], parts[1], f.desc]}
 		"weapon":
 			var w: Dictionary = GameData.WEAPONS[offer.id]
@@ -673,12 +673,12 @@ func _offer_option(offer: Dictionary) -> Dictionary:
 			var partner: String = fusion.parts[1] if fusion.parts[0] == offer.id else fusion.parts[0]
 			var body := GameData.weapon_text(offer.id, next)
 			var note := "Fuses with %s into %s once both are Lv 3." % [GameData.WEAPONS[partner].name, fusion.name]
-			return {"title": w.name, "color": w.color, "body": body, "note": note,
+			return {"title": w.name, "color": w.color, "body": body, "note": note, "icon": ["weapon", offer.id],
 				"tag": "NEW WEAPON" if next == 1 else "WEAPON Lv %d > %d" % [next - 1, next]}
 		_:
 			var a: Dictionary = GameData.ABILITIES[offer.id]
 			var next: int = abilities.get(offer.id, 0) + 1
-			return {"title": a.name, "body": GameData.ability_text(offer.id, next), "color": a.color,
+			return {"title": a.name, "body": GameData.ability_text(offer.id, next), "color": a.color, "icon": ["ability", offer.id],
 				"tag": "NEW SKILL" if next == 1 else "SKILL Lv %d > %d" % [next - 1, next]}
 
 
@@ -691,7 +691,7 @@ func _relic_pick() -> void:
 	ids = ids.slice(0, 3)
 	var options := ids.map(func(id: String) -> Dictionary:
 		var r: Dictionary = GameData.RELICS[id]
-		return {"title": r.name, "body": r.desc, "color": r.color, "tag": "RELIC", "big": true})
+		return {"title": r.name, "body": r.desc, "color": r.color, "tag": "RELIC", "big": true, "icon": ["relic", id]})
 	var id: String = ids[await choice.ask("Boss defeated!", "Choose a relic. It changes the rest of your run.", options)]
 	relics.append(id)
 	match id:
@@ -755,7 +755,7 @@ func _new_word_pick() -> void:
 	types = types.slice(0, 3)
 	var options := types.map(func(id: String) -> Dictionary:
 		var type: Dictionary = GameData.CARD_TYPES[id]
-		return {"title": type.name, "tag": "POWER", "body": type.help, "color": type.color})
+		return {"title": type.name, "tag": "POWER", "body": type.help, "color": type.color, "icon": ["card", id]})
 	var subtitle := "New word:  %s  =  %s\nChoose the power this card will have." % [card.word, card.translation]
 	if card.power > 1:
 		subtitle += " It starts at Lv %d." % card.power
@@ -775,7 +775,7 @@ func _perk_pick() -> void:
 	var options := ids.map(func(id: String) -> Dictionary:
 		var perk: Dictionary = GameData.PERKS[id]
 		var have := progress.perk_level(id)
-		return {"title": perk.name, "body": GameData.perk_text(id, 1), "color": perk.color, "big": true,
+		return {"title": perk.name, "body": GameData.perk_text(id, 1), "color": perk.color, "big": true, "icon": ["perk", id],
 			"tag": "PERMANENT" if have == 0 else "PERMANENT  %d > %d" % [have, have + 1],
 			"note": "You keep this in every future run." if have == 0 else "Total after this: " + GameData.perk_text(id, have + 1)})
 	var id: String = ids[await choice.ask("Boss reward", "Pick a permanent perk. It stays forever, in every future run.", options)]
@@ -1113,7 +1113,9 @@ func _update_ghosts() -> void:
 		ghost.size = SwipeCard.CARD_SIZE - Vector2(shrink * 2, 0)
 		if i == 0 and index >= 0:
 			# While no card is up, the next one shows what it will do.
-			var hint := SwipeCard.label("Next: %s" % GameData.CARD_TYPES[draw_pile[index].type].name, 26, color.darkened(0.2))
+			var hint := UIKit.hbox(10)
+			hint.add_child(SwipeCard.label("Next", 26, color.darkened(0.2)))
+			hint.add_child(GameIcon.make("card", draw_pile[index].type, 72))
 			hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 			hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 			hint.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -1134,27 +1136,32 @@ func _update_hud() -> void:
 		chip.queue_free()
 	if weapons != null:
 		for id in weapons.owned:
-			_add_chip(weapons.chip_text(id), GameData.weapon_info(id).color, true)
+			_add_chip(["weapon", id], weapons.chip_text(id), GameData.weapon_info(id).color, true)
 	for id in relics:
-		_add_chip(GameData.RELICS[id].name, GameData.RELICS[id].color, true)
+		_add_chip(["relic", id], "", GameData.RELICS[id].color, true)
 	for id in abilities:
-		_add_chip("%s %d" % [GameData.ABILITIES[id].name, abilities[id]], GameData.ABILITIES[id].color, false)
+		_add_chip(["ability", id], str(abilities[id]), GameData.ABILITIES[id].color, false)
 	_update_streak()
 
 
-func _add_chip(text: String, color: Color, solid: bool) -> void:
+## A small HUD badge: the icon, then a short number like a level or charge.
+func _add_chip(icon: Array, text: String, color: Color, solid: bool) -> void:
 	var chip := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(color.darkened(0.55), 0.9) if solid else Color(0, 0, 0, 0.4)
 	style.border_color = color
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(12)
-	style.content_margin_left = 10
-	style.content_margin_right = 10
+	style.content_margin_left = 6
+	style.content_margin_right = 10 if text != "" else 6
 	style.content_margin_top = 2
 	style.content_margin_bottom = 2
 	chip.add_theme_stylebox_override("panel", style)
-	chip.add_child(SwipeCard.label(text, 15, color.lightened(0.3)))
+	var row := UIKit.hbox(4)
+	row.add_child(GameIcon.make(icon[0], icon[1], 32))
+	if text != "":
+		row.add_child(SwipeCard.label(text, 17, color.lightened(0.3)))
+	chip.add_child(row)
 	_skills.add_child(chip)
 
 

@@ -1554,7 +1554,9 @@ func _build_profile() -> void:
 		body.add_child(row)
 
 	body.add_child(_section("Permanent perks"))
-	var perk_lines: Array[String] = []
+	var perks := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
+	var perk_rows := UIKit.vbox(12)
+	perks.add_child(perk_rows)
 	for id in GameData.PERKS:
 		var lv := _progress.perk_level(id)
 		if lv > 0:

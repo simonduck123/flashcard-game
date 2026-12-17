@@ -55,11 +55,9 @@ func fuse(id: String) -> void:
 	charge[id] = 0
 
 
-## Chip text for the HUD, like "Meteor 3  2/5".
+## Chip text for the HUD next to the weapon's icon, like "3  2/5".
 func chip_text(id: String) -> String:
-	var info := GameData.weapon_info(id)
-	var text: String = info.name
-	text += " MAX" if GameData.FUSIONS.has(id) or level_of(id) >= GameData.MAX_WEAPON_LEVEL else " %d" % level_of(id)
+	var text: String = "MAX" if GameData.FUSIONS.has(id) or level_of(id) >= GameData.MAX_WEAPON_LEVEL else "%d" % level_of(id)
 	if interval(id) > 0:
 		text += "  %d/%d" % [charge.get(id, 0), interval(id)]
 	return text
