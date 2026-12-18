@@ -1,7 +1,14 @@
 class_name Track
 extends Node2D
-## The battle strip at the top of the screen. The player stands on the left
-## and walks forward to the next enemy after each one is beaten.
+## The battle strip at the top of the screen. The hero stays in one spot on
+## the left and runs on the spot, while the world scrolls past from right to
+## left: each round's enemies come in from the right, the next enemy slides
+## up after one is beaten, and encounters (a merchant's cart, ruins and so
+## on) roll in along the road between fights.
+##
+## Things on the road have a world x, measured in screen widths. What is on
+## screen is set by `_camera`, also in screen widths: screen x =
+## (world x - _camera) * screen width.
 
 signal enemy_killed(enemy: Fighter)
 signal player_hit(enemy: Fighter, amount: int)
@@ -11,6 +18,10 @@ const PLAYER_HP := 100
 ## Where things stand, as a fraction of the screen width.
 const ENEMY_SLOTS := [0.5, 0.68, 0.86]
 const PLAYER_GAP := 0.3
+## Where the hero always stands, as a fraction of the screen width.
+const PLAYER_X := 0.2
+## How fast the hero runs between things, in screen widths per second.
+const RUN_SPEED := 0.9
 ## Height of the ground line, as a fraction of the screen height.
 const GROUND := 0.34
 const FIGHTER_SCALE := Vector2(1.55, 1.55)
@@ -33,6 +44,11 @@ var wave_size := 1
 @onready var fx: Fx = Fx.new()
 var _lunge: Tween
 var _time := 0.0
+## How far along the road the view is, in screen widths.
+var _camera := 0.0
+var _travel: Tween
+## Encounter props on the road: {"id": String, "x": world x}.
+var _props: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -86,6 +102,20 @@ func spawn_wave(wave: int, speed_bonus := 0) -> void:
 	_layout()
 
 
+## Runs the hero up to the round that spawn_wave just put on the road.
+## Awaitable: returns once the front enemy is in reach.
+func arrive() -> void:
+	await _run_to(_camera_for(front_enemy()))
+
+
+## Rolls an encounter's prop (merchant cart, ruins and so on) in along the
+## road and stops in front of it. Awaitable.
+func show_encounter(id: String) -> void:
+	var at := _camera + 1.0 + PLAYER_X + PLAYER_GAP
+	_props.append({"id": id, "x": at})
+	await _run_to(at - PLAYER_X - PLAYER_GAP)
+
+
 ## A boss, with its escorts in front of it.
 func _spawn_boss(tier: String, base: Dictionary) -> void:
 	var info: Dictionary = GameData.BOSS_TIERS[tier]
@@ -116,7 +146,9 @@ func _add_enemy(p_name: String, color: Color, hp: int, atk: float, moves: Dictio
 	enemy.moves = moves
 	enemy.slow = slow
 	enemy.pick_move(haste)
-	enemy.set_meta("slot", ENEMY_SLOTS[slot])
+	# New enemies wait one screen further on, so the hero runs up to them.
+	enemy.set_meta("world_x", _camera + 1.0 + ENEMY_SLOTS[slot])
+	enemy.set_meta("nudge", 0.0)
 	enemy.scale = FIGHTER_SCALE
 	enemy.defeated.connect(func() -> void: enemy_killed.emit(enemy))
 	enemy.died.connect(_on_enemy_died.bind(enemy))
@@ -173,10 +205,10 @@ func enemy_phase(ticks: int) -> int:
 			var damage := enemy.move_damage()
 			var heavy := enemy.move == "heavy"
 			enemy.pick_move(haste)
-			var start := enemy.position.x
+			var nudge := func(v: float) -> void: enemy.set_meta("nudge", v)
 			var lunge := enemy.create_tween()
-			lunge.tween_property(enemy, "position:x", start - 40, 0.08)
-			lunge.tween_property(enemy, "position:x", start, 0.14)
+			lunge.tween_method(nudge, 0.0, -40.0, 0.08)
+			lunge.tween_method(nudge, -40.0, 0.0, 0.14)
 			var before := player.hp
 			player.take_damage(damage, Color(1, 0.35, 0.3), heavy)
 			taken += before - player.hp
@@ -211,32 +243,57 @@ func _lunge_player() -> void:
 func _on_enemy_died(enemy: Fighter) -> void:
 	enemies.erase(enemy)
 	enemy.queue_free()
-	if not enemies.is_empty():
-		_walk_player(true)
+	if front_enemy() != null:
+		_run_to(_camera_for(front_enemy()))
+
+
+## The camera that puts `target` a fixed gap in front of the hero.
+func _camera_for(target: Fighter) -> float:
+	if target == null:
+		return _camera
+	return float(target.get_meta("world_x")) - PLAYER_X - PLAYER_GAP
+
+
+## Scrolls the world until the camera reaches `to`, with the hero running
+## on the spot. Awaitable.
+func _run_to(to: float) -> void:
+	if _travel != null and _travel.is_running():
+		_travel.kill()
+	var dist := to - _camera
+	if dist <= 0.001:
+		player.walking = false
+		return
+	player.walking = true
+	_travel = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_travel.tween_property(self, "_camera", to, clampf(dist / RUN_SPEED, 0.35, 1.4))
+	var mine := _travel
+	await _travel.finished
+	if _travel == mine:
+		player.walking = false
 
 
 func _layout() -> void:
-	var size := get_viewport_rect().size
-	for enemy in enemies:
-		enemy.position = Vector2(size.x * enemy.get_meta("slot"), ground_y())
-	_walk_player(false)
+	_place()
 	queue_redraw()
 
 
-## Puts the player a fixed distance before the front enemy.
-func _walk_player(animate: bool) -> void:
+## Puts the hero in its spot and everything on the road where the camera
+## says. Called every frame, so the scroll is smooth.
+func _place() -> void:
 	var size := get_viewport_rect().size
-	var target := front_enemy()
-	var slot: float = target.get_meta("slot") if target else ENEMY_SLOTS[0]
-	var to := Vector2(size.x * (slot - PLAYER_GAP), ground_y())
-	if animate:
-		player.create_tween().tween_property(player, "position", to, 0.45)
-	else:
-		player.position = to
+	var y := ground_y()
+	if _lunge == null or not _lunge.is_running():
+		player.position = Vector2(size.x * PLAYER_X, y)
+	for enemy in enemies:
+		var world_x: float = enemy.get_meta("world_x")
+		enemy.position = Vector2((world_x - _camera) * size.x + float(enemy.get_meta("nudge", 0.0)), y)
+	# Props left far behind are gone for good.
+	_props = _props.filter(func(p: Dictionary) -> bool: return p.x - _camera > -0.5)
 
 
 func _process(delta: float) -> void:
 	_time += delta
+	_place()
 	queue_redraw()
 
 
@@ -244,7 +301,9 @@ func _draw() -> void:
 	var size := get_viewport_rect().size
 	var y := ground_y()
 	var boss := enemies.any(func(e: Fighter) -> bool: return e.is_boss)
-	Scenery.draw(self, Rect2(Vector2.ZERO, size), y, _time, boss)
+	Scenery.draw(self, Rect2(Vector2.ZERO, size), y, _time, boss, _camera * size.x)
+	for prop in _props:
+		Props.draw(self, prop.id, Vector2((prop.x - _camera) * size.x, y), _time)
 	# Below the ground, the same purple as the menus, behind the cards.
 	var under := y + 92.0
 	Scenery.gradient(self, Rect2(0, under, size.x, size.y - under), Scenery.DIRT_LOW, UIKit.BG)

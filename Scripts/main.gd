@@ -205,7 +205,7 @@ func _start_run() -> void:
 		pending_levels += 1
 	if pending_levels > 0:
 		await _level_up_picks("A free skill to start")
-	_start_wave()
+	await _start_wave()
 	_next_card()
 
 
@@ -248,6 +248,8 @@ func _start_wave() -> void:
 		Sfx.play("wave")
 		_announce("Round %d" % GameData.global_round(stage, wave), Color.WHITE)
 	_update_hud()
+	# The hero runs up the road to this round's enemies before the first card.
+	await track.arrive()
 
 
 func _next_card() -> void:
@@ -754,7 +756,7 @@ func _wave_clear() -> void:
 	if wave == encounter_at:
 		await _encounter()
 	wave += 1
-	_start_wave()
+	await _start_wave()
 
 
 ## Every cleared round teaches one new word. You choose what kind of card
@@ -807,6 +809,8 @@ func _encounter() -> void:
 			weights[id] = GameData.ENCOUNTERS[id].weight
 	var id := GameData.weighted_pick(weights)
 	last_encounter = id
+	# The encounter comes along the road before its choice opens.
+	await track.show_encounter(id)
 	Sfx.play("reward")
 	if autoplay:
 		print("ENCOUNTER %s after round %d  coins %d" % [id, wave, coins])
