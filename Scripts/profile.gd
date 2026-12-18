@@ -42,6 +42,9 @@ var streak := 0
 var best_streak := 0
 ## Local dates ("YYYY-MM-DD") the game was opened on, newest first.
 var days_played: Array = []
+## The date progress was last reset. Opening the game again that day does
+## not start a streak or pay streak gold, so a reset really starts from 0.
+var reset_on := ""
 ## Set when today's first visit grows or restarts the streak, so the menu
 ## can show it: {streak, gold, lost}. lost is the streak that was broken
 ## (0 if none). Not saved.
@@ -92,6 +95,7 @@ func load_profile() -> void:
 	streak = file.get_value("streak", "days", 0)
 	best_streak = file.get_value("streak", "best", 0)
 	days_played = file.get_value("streak", "played", [])
+	reset_on = file.get_value("streak", "reset_on", "")
 	achievements = file.get_value("achievements", "claimed", {})
 	var saved_settings: Dictionary = file.get_value("settings", "values", {})
 	settings.merge(saved_settings, true)
@@ -127,6 +131,7 @@ func save() -> void:
 	file.set_value("streak", "days", streak)
 	file.set_value("streak", "best", best_streak)
 	file.set_value("streak", "played", days_played)
+	file.set_value("streak", "reset_on", reset_on)
 	file.set_value("achievements", "claimed", achievements)
 	file.set_value("settings", "values", settings)
 	file.save(PATH)
@@ -405,6 +410,8 @@ func check_in(date := "") -> void:
 		gap = days_between(days_played[0], day)
 		if gap <= 0:
 			return  # Already counted today, or the clock went backwards.
+	elif reset_on != "" and days_between(reset_on, day) <= 0:
+		return  # Progress was reset today: the streak starts tomorrow.
 	var lost := streak if gap > 1 else 0
 	streak = streak + 1 if gap == 1 else 1
 	best_streak = maxi(best_streak, streak)
@@ -510,15 +517,18 @@ func vibrate(ms := 40) -> void:
 		Input.vibrate_handheld(ms)
 
 
-## Wipes the profile, word stats and permanent perks. Sound, speed and
-## vibration settings are kept.
+## Wipes all progress: gold, level, training, gear, run history, totals,
+## the daily streak, achievement claims, word stats and permanent perks.
+## Only the sound, speed and vibration settings are kept. The streak does
+## not restart until tomorrow, so a reset leaves 0 gold and a 0 streak.
 func reset_all() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(WordProgress.PATH))
 	var kept_settings := settings.duplicate()
 	load_profile()
 	settings = kept_settings
+	last_run = {}
+	streak_news = {}
+	reset_on = today()
 	save()
 	apply_settings()
-	check_in()
-	streak_news = {}

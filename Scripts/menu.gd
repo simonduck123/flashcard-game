@@ -87,6 +87,7 @@ func _ready() -> void:
 			var now := Time.get_unix_time_from_system()
 			Profile.streak = 0
 			Profile.days_played = []
+			Profile.reset_on = ""
 			for i in range(days, 0, -1):
 				Profile.check_in(Time.get_date_string_from_unix_time(int(now) - i * 86400))
 			Profile.check_in()
@@ -1742,7 +1743,7 @@ func _build_settings() -> void:
 		_progress = WordProgress.new()
 		show_screen("home"))
 	body.add_child(reset)
-	body.add_child(UIKit.label("Deletes your gold, gear, run history, word progress and permanent perks.", 18, UIKit.TEXT_DIM, true))
+	body.add_child(UIKit.label("Deletes your gold, level, training, gear, run history, streak, achievements, word progress and permanent perks. Sound and vibration settings are kept.", 18, UIKit.TEXT_DIM, true))
 
 	body.add_child(_section("About"))
 	body.add_child(UIKit.label("%s  v%s\nLearn words by fighting with them." % [
