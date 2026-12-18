@@ -95,7 +95,11 @@ var bosses_beaten := 0
 var run_over := false
 var gold := 0                           # earned this run, paid out at the end
 ## Coins drop from enemies and are spent in encounters during this run only.
-var coins := 0
+var coins := 0:
+	set(value):
+		coins = value
+		if _coin_label != null:
+			_update_coins()
 var encounter_at := 0                   # the round after which the next encounter comes
 var last_encounter := ""
 
@@ -108,6 +112,10 @@ var _level_label: Label
 var _atk_label: Label
 var _xp_bar: ProgressBar
 var _skills: HFlowContainer
+## This run's coins: a coin icon and the count, top right under the XP bar.
+var _coin_pill: PanelContainer
+var _coin_label: Label
+var _shown_coins := -1
 var _streak_label: Label
 var _feedback_label: Label
 var _footer: Label
@@ -1247,6 +1255,17 @@ func _build_ui() -> void:
 	_skills.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(_skills)
 
+	_coin_pill = UIKit.card(Color(0, 0, 0, 0.45), UIKit.GOLD, 2, 12)
+	_coin_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var coin_row := UIKit.hbox(6)
+	coin_row.add_child(UIKit.coin(26))
+	_coin_label = SwipeCard.label("0", 24, UIKit.GOLD)
+	_coin_label.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.15, 0.8))
+	_coin_label.add_theme_constant_override("outline_size", 6)
+	coin_row.add_child(_coin_label)
+	_coin_pill.add_child(coin_row)
+	ui.add_child(_coin_pill)
+
 	_streak_label = SwipeCard.label("", 30, Color.WHITE)
 	_streak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui.add_child(_streak_label)
@@ -1292,6 +1311,9 @@ func _build_ui() -> void:
 	ui.add_child(_footer)
 	# Keep the pick panel above everything else, and the pause menu above that.
 	ui.move_child(choice, -1)
+	# The coin count stays above the pick panel, so it shows at encounters too.
+	ui.move_child(_coin_pill, -1)
+	_update_coins()
 	_build_pause_menu()
 
 
@@ -1312,8 +1334,9 @@ func _layout() -> void:
 	_atk_label.size = Vector2(300, 30)
 	_xp_bar.position = Vector2(margin, 64)
 	_xp_bar.size = Vector2(screen.x - margin * 2, 14)
+	_place_coin_pill()
 	_skills.position = Vector2(margin, 92)
-	_skills.size = Vector2(screen.x - margin * 2, 80)
+	_skills.size = Vector2(screen.x - margin * 3 - _coin_pill.size.x, 80)
 	var home := _card_home()
 	_streak_label.position = Vector2(0, home.y - 92)
 	_streak_label.size = Vector2(screen.x, 40)
@@ -1377,6 +1400,27 @@ func _update_hud() -> void:
 	for id in abilities:
 		_add_chip(["ability", id], str(abilities[id]), GameData.ABILITIES[id].color, false)
 	_update_streak()
+
+
+func _update_coins() -> void:
+	if coins == _shown_coins:
+		return
+	var gained := _shown_coins >= 0 and coins > _shown_coins
+	_shown_coins = coins
+	_coin_label.text = GameData.short(coins)
+	_coin_pill.reset_size()
+	_place_coin_pill()
+	if gained:
+		# A little bounce when coins come in.
+		_coin_pill.pivot_offset = _coin_pill.size / 2
+		var t := _coin_pill.create_tween()
+		t.tween_property(_coin_pill, "scale", Vector2(1.2, 1.2), 0.08)
+		t.tween_property(_coin_pill, "scale", Vector2.ONE, 0.15)
+
+
+func _place_coin_pill() -> void:
+	var screen := get_viewport_rect().size
+	_coin_pill.position = Vector2(screen.x - 24 - _coin_pill.size.x, 92)
 
 
 ## A small HUD badge: the icon, then a short number like a level or charge.
