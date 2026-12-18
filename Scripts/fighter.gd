@@ -44,6 +44,8 @@ var show_bars := true
 var show_body := true
 ## Which creature this is, e.g. "slime" or "ogre". Picks extra details.
 var kind := ""
+## True while the hero runs along the road (set by the track).
+var walking := false
 ## Drives the idle animation, the hit shake and blinking.
 var _time := randf() * 10.0
 var _hurt := 0.0
@@ -191,7 +193,11 @@ func _draw() -> void:
 	var breath := sin(_time * 3.2) * 0.035
 	var shake := sin(_time * 70.0) * 5.0 * _hurt
 	var lift := (-10.0 + sin(_time * 6.0) * 5.0) if flying else 0.0
-	draw_set_transform(Vector2(shake, lift), 0, Vector2(1.0 - breath, 1.0 + breath))
+	if walking:
+		# Running on the spot: a quick hop each step, leaning forward.
+		lift = -absf(sin(_time * 11.0)) * 9.0
+		breath = absf(sin(_time * 11.0)) * 0.06 - 0.03
+	draw_set_transform(Vector2(shake, lift), 0.06 if walking else 0.0, Vector2(1.0 - breath, 1.0 + breath))
 	match kind:
 		"slime":
 			_draw_slime()
