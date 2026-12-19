@@ -30,7 +30,9 @@ extends Node2D
 ## up on the start menu. Gear adds stats, pets act every few right answers,
 ## every cleared round pays gold, and every run drops new gear. Training
 ## (bought with gold) multiplies ATK and HP, so the hero keeps up with
-## higher levels.
+## higher levels. Talents (see Talents) are permanent upgrades drawn on
+## the menu's Talents tab with gems, which drop from bosses and now and
+## then from other rounds.
 
 const MENU_SCENE := "res://Scenes/Menu.tscn"
 const START_DECK := 8
@@ -50,6 +52,7 @@ const XP_GROWTH := 1.35
 ## Bonus gold for beating a level the first time (times the level's gold
 ## multiplier).
 const FIRST_CLEAR_GOLD := 200
+const GEM_COLOR := Color(1, 0.5, 0.85)
 const WEAPON_NOTE := "Weapons fire by themselves. ATK is the number at the top right."
 const ARTICLES := ["der ", "die ", "das ", "el ", "la ", "los ", "las ", "de ", "het "]
 
@@ -94,6 +97,8 @@ var pet_charge := 0
 var bosses_beaten := 0
 var run_over := false
 var gold := 0                           # earned this run, paid out at the end
+var gems := 0                           # earned this run, for the talent wheel
+var revived := false                    # the Second Life talent was used
 ## Coins drop from enemies and are spent in encounters during this run only.
 var coins := 0:
 	set(value):
@@ -180,17 +185,11 @@ func _start_run() -> void:
 	var subtitle: String = Profile.deck().name
 	subtitle += "\nRounds %d-%d, a boss every %d rounds" % [GameData.global_round(stage, 1), GameData.global_round(stage, GameData.ROUNDS_PER_LEVEL), GameData.BOSS_EVERY]
 	subtitle += "\nEnemies drop coins. Spend them in encounters on the road."
-	var perk_names: Array[String] = []
-	for id in GameData.PERKS:
-		if progress.perk_level(id) > 0:
-			perk_names.append("%s %d" % [GameData.PERKS[id].name, progress.perk_level(id)])
-			_apply_perk(id, progress.perk_level(id))
-	if not perk_names.is_empty():
-		subtitle += "\nPermanent perks: " + ", ".join(PackedStringArray(perk_names))
+	_apply_talents()
 	_apply_training()
 
-	# Every run starts with one free skill.
-	pending_levels += 1
+	# Every run starts with one free skill, and more with Head Start.
+	pending_levels += 1 + int(talent_value("prodigy"))
 	for card in progress.take_fresh(pool, START_DECK):
 		deck.append(_make_card(card))
 
@@ -235,7 +234,7 @@ func _start_wave() -> void:
 	track.spawn_wave(wave)
 	# Shield never carries over: what's left from the last round falls away.
 	track.player.clear_shield()
-	var start_shield := roundi((GameData.ability_value("iron", abilities.get("iron", 0)) + perk_value("armor") + gear_value("shield")) * hp_scale)
+	var start_shield := roundi((GameData.ability_value("iron", abilities.get("iron", 0)) + talent_value("armor") + gear_value("shield")) * hp_scale)
 	if start_shield > 0:
 		track.player.add_shield(start_shield)
 	if autoplay:
@@ -320,8 +319,11 @@ func _answer(side: int) -> void:
 		var ticks := 2 if not correct else 1
 		await track.enemy_phase(ticks)
 	if not track.player.is_alive():
-		await _game_over()
-		return
+		if talent_value("phoenix") > 0 and not revived:
+			await _second_life()
+		else:
+			await _game_over()
+			return
 	if run_over:
 		return
 	await get_tree().create_timer(0.25).timeout
@@ -423,13 +425,15 @@ func _hit(target, damage: float, big := false) -> void:
 	var enemy: Fighter = target
 	track._lunge_player()
 	var color := Color(1, 0.85, 0.2)
-	var crit_chance := GameData.ability_value("crit", abilities.get("crit", 0)) + perk_value("keen") + gear_value("crit")
+	var crit_chance := GameData.ability_value("crit", abilities.get("crit", 0)) + talent_value("keen") + gear_value("crit")
 	if relics.has("glass_dice"):
 		crit_chance += 25.0
 	if randf() * 100.0 < crit_chance:
 		damage *= 4.0 if relics.has("glass_dice") else 2.0
 		color = Color(1, 0.35, 0.65)
 		big = true
+	if enemy.is_boss:
+		damage *= 1.0 + talent_value("slayer") / 100.0
 	enemy.take_damage(maxi(1, roundi(damage)), color, big)
 	if abilities.has("kindling") and enemy.is_alive() and randf() * 100.0 < GameData.ability_value("kindling", abilities.kindling):
 		enemy.ignite(maxi(2, roundi(atk * 0.4)), 3)
@@ -564,7 +568,7 @@ func _on_enemy_killed(enemy: Fighter) -> void:
 	if enemy.coins > 0:
 		coins += enemy.coins
 		enemy.float_text("+%d coins" % enemy.coins, UIKit.GOLD)
-	var bonus := 1.0 + (GameData.ability_value("brain", abilities.get("brain", 0)) + perk_value("scholar") + gear_value("xp")) / 100.0
+	var bonus := 1.0 + (GameData.ability_value("brain", abilities.get("brain", 0)) + talent_value("scholar") + gear_value("xp")) / 100.0
 	xp += roundi(gain * bonus)
 	if relics.has("chain_reaction"):
 		_explode.call_deferred(enemy.center(), roundi(enemy.max_hp * 0.5))
@@ -737,18 +741,26 @@ func _relic_pick() -> void:
 ## boss is the only thing that heals.
 func _wave_clear() -> void:
 	await get_tree().create_timer(0.5).timeout
-	if wave % GameData.BOSS_EVERY == 0:
-		track.player.heal(roundi(track.player.max_hp * (GameData.BOSS_HEAL + (perk_value("recovery") + gear_value("heal")) / 100.0)))
-	var wave_gold := roundi(Equipment.wave_gold(wave) * GameData.level_gold_mult(stage))
+	var boss_round := wave % GameData.BOSS_EVERY == 0
+	if boss_round:
+		track.player.heal(roundi(track.player.max_hp * (GameData.BOSS_HEAL + (talent_value("recovery") + gear_value("heal")) / 100.0)))
+	elif talent_value("mender") > 0:
+		track.player.heal(roundi(track.player.max_hp * talent_value("mender") / 100.0))
+	var wave_gold := roundi(Equipment.wave_gold(wave) * GameData.level_gold_mult(stage) * (1.0 + talent_value("fortune") / 100.0))
 	gold += wave_gold
 	Sfx.play("coins")
 	_announce("+%s gold" % GameData.short(wave_gold), UIKit.GOLD)
+	# Gems for the talent wheel: every boss drops one, other rounds sometimes.
+	var found := Talents.BOSS_GEMS if boss_round else int(randf() * 100.0 < Talents.GEM_CHANCE + talent_value("gem_finder"))
+	if found > 0:
+		gems += found
+		_announce("+%d gem%s" % [found, "" if found == 1 else "s"], GEM_COLOR)
+		if autoplay:
+			print("GEM round %d  gems %d" % [wave, gems])
 	_update_hud()
-	if wave % GameData.BOSS_EVERY == 0:
+	if boss_round:
 		bosses_beaten += 1
 		await _relic_pick()
-	if wave % GameData.BOSS_EVERY == 0:
-		await _perk_pick()
 	if wave >= GameData.ROUNDS_PER_LEVEL:
 		await _level_cleared()
 		return
@@ -1012,26 +1024,6 @@ func _return_unsold(items: Array) -> void:
 			pool.append(item.fresh)
 
 
-## After a boss: a permanent perk that stays for every future run.
-func _perk_pick() -> void:
-	var ids: Array = GameData.PERKS.keys().filter(func(id: String) -> bool: return progress.perk_level(id) < GameData.MAX_PERK_LEVEL)
-	if ids.is_empty():
-		return
-	ids.shuffle()
-	ids = ids.slice(0, 3)
-	var options := ids.map(func(id: String) -> Dictionary:
-		var perk: Dictionary = GameData.PERKS[id]
-		var have := progress.perk_level(id)
-		return {"title": perk.name, "body": GameData.perk_text(id, 1), "color": perk.color, "big": true, "icon": ["perk", id],
-			"tag": "PERMANENT" if have == 0 else "PERMANENT  %d > %d" % [have, have + 1],
-			"note": "You keep this in every future run." if have == 0 else "Total after this: " + GameData.perk_text(id, have + 1)})
-	var id: String = ids[await choice.ask("Boss reward", "Pick a permanent perk. It stays forever, in every future run.", options)]
-	progress.add_perk(id)
-	_apply_new_perk(id)
-	_announce("%s +1" % GameData.PERKS[id].name, GameData.PERKS[id].color)
-	_update_hud()
-
-
 ## Training multiplies everything the hero starts the run with.
 func _apply_training() -> void:
 	atk = roundi(atk * atk_scale)
@@ -1041,29 +1033,15 @@ func _apply_training() -> void:
 	track.player.queue_redraw()
 
 
-## Applies `levels` of a perk to the current run. XP, shield, boss heal and
-## crit perks are read where they are used.
-func _apply_perk(id: String, levels: int) -> void:
-	var amount: int = GameData.PERKS[id].value * levels
-	match id:
-		"tough":
-			track.player.max_hp += amount
-			track.player.hp += amount
-			track.player.queue_redraw()
-		"might":
-			atk += amount
-
-
-## A perk picked mid-run: like _apply_perk, but scaled by training, since the
-## run's starting stats already were.
-func _apply_new_perk(id: String) -> void:
-	var amount: float = GameData.PERKS[id].value
-	match id:
-		"tough":
-			track.player.max_hp += roundi(amount * hp_scale)
-			track.player.queue_redraw()
-		"might":
-			atk += roundi(amount * atk_scale)
+## Talents that change what the hero starts the run with. The others are
+## read where they are used (see talent_value).
+func _apply_talents() -> void:
+	var hp := int(talent_value("tough"))
+	track.player.max_hp += hp
+	track.player.hp += hp
+	track.player.queue_redraw()
+	atk += int(talent_value("might"))
+	coins += int(talent_value("pocket"))
 
 
 ## A stat from equipped gear, e.g. "crit" or "xp".
@@ -1071,8 +1049,25 @@ func gear_value(key: String) -> float:
 	return float(gear.get(key, 0))
 
 
-func perk_value(id: String) -> float:
-	return float(GameData.PERKS[id].value * progress.perk_level(id))
+## What a talent gives at the level the player owns, 0 without it.
+func talent_value(id: String) -> float:
+	return Profile.talent_value(id)
+
+
+## The Second Life talent: once per run the hero gets back up instead of
+## dying, and the fight goes on.
+func _second_life() -> void:
+	revived = true
+	if autoplay:
+		print("SECOND LIFE in round %d" % wave)
+	await get_tree().create_timer(0.6).timeout
+	track.player.revive(roundi(track.player.max_hp * talent_value("phoenix") / 100.0))
+	Sfx.play("reward")
+	track.fx.flash(Talents.LIST.phoenix.color)
+	track.fx.ring(track.player.center(), Talents.LIST.phoenix.color, 140)
+	_announce("SECOND LIFE!", Talents.LIST.phoenix.color.lightened(0.2))
+	_update_hud()
+	await get_tree().create_timer(0.6).timeout
 
 
 ## The last boss of the level is down: the next level unlocks.
@@ -1109,12 +1104,12 @@ func _finish_run() -> Array:
 	if cleared and stage == Profile.level:
 		# The first clear of a level pays a bonus: half a level's gold again.
 		gold += roundi(GameData.level_gold_mult(stage) * FIRST_CLEAR_GOLD)
-	var loot := Profile.finish_run(deck_id, stage, cleared, wave, right_total, wrong_total, level, bosses_beaten, gold)
+	var loot := Profile.finish_run(deck_id, stage, cleared, wave, right_total, wrong_total, level, bosses_beaten, gold, gems)
 	var review := missed.slice(0, 6).map(func(w: String) -> String:
 		return "%s = %s" % [w, all_cards.filter(func(c: Dictionary) -> bool: return c.word == w)[0].translation])
 	Profile.last_run = {"deck": deck_id, "stage": stage, "cleared": cleared, "wave": wave,
 		"right": right_total, "wrong": wrong_total, "streak": best_streak, "level": level,
-		"gold": gold, "loot": loot, "missed": review}
+		"gold": gold, "gems": gems, "loot": loot, "missed": review}
 	return loot
 
 
@@ -1209,7 +1204,7 @@ func _build_pause_menu() -> void:
 	quit.pressed.connect(func() -> void:
 		if not armed[0]:
 			armed[0] = true
-			quit.text = "Tap again to quit (you keep your gold and gear)"
+			quit.text = "Tap again to quit (you keep your gold, gems and gear)"
 			return
 		run_over = true
 		_finish_run()

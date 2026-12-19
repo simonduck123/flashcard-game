@@ -1,15 +1,16 @@
 extends Control
 ## The start menu. A bottom tab bar switches between Home (play), Decks
 ## (your decks, the public library and importing your own), Hero (gear and
-## merging), Store (chests for gold), Profile (name, look, stats and run
-## history) and Settings. After a run it opens on the rewards screen.
+## merging), Talents (permanent upgrades drawn on the talent wheel), Store
+## (chests for gold), Profile (name, look, stats and run history) and
+## Settings. After a run it opens on the rewards screen.
 ## Everything is built in code, like the rest of the game.
 
 const RUN_SCENE := "res://Scenes/Main.tscn"
 ## Play sits in the middle of the tab bar. Settings opens from Profile.
-const TABS := ["store", "hero", "home", "decks", "profile"]
-const TAB_NAMES := {"home": "PLAY", "decks": "Decks", "hero": "Hero", "store": "Store", "profile": "Profile"}
-const TAB_COLORS := {"home": UIKit.RED, "decks": UIKit.ORANGE, "hero": UIKit.PURPLE, "store": UIKit.GOLD,
+const TABS := ["store", "hero", "talents", "home", "decks", "profile"]
+const TAB_NAMES := {"home": "PLAY", "decks": "Decks", "hero": "Hero", "talents": "Talents", "store": "Store", "profile": "Profile"}
+const TAB_COLORS := {"home": UIKit.RED, "decks": UIKit.ORANGE, "hero": UIKit.PURPLE, "talents": UIKit.PINK, "store": UIKit.GOLD,
 	"profile": UIKit.TEAL, "settings": UIKit.TEAL, "rewards": UIKit.RED}
 const DECK_VIEWS := {"mine": "My decks", "library": "Library", "import": "Import"}
 
@@ -38,6 +39,9 @@ func _ready() -> void:
 	if args.has("--autoplay"):
 		# Testing aid: skip the menu and play a run by itself.
 		Profile.last_run = {}
+		# Spin the talent wheel for every gem, like a player would.
+		while not Profile.draw_talent().is_empty():
+			pass
 		# Spend gold on training like a player would, cheapest stat first.
 		var stat := "atk" if Profile.training_cost("atk") <= Profile.training_cost("hp") else "hp"
 		while Profile.train(stat):
@@ -77,6 +81,18 @@ func _ready() -> void:
 		elif arg.begins_with("--gold="):
 			# Testing aid: start with gold to try the store.
 			Profile.gold = arg.trim_prefix("--gold=").to_int()
+		elif arg.begins_with("--gems="):
+			# Testing aid: start with gems to try the talent wheel.
+			Profile.gems = arg.trim_prefix("--gems=").to_int()
+		elif arg.begins_with("--talents="):
+			# Testing aid: this many free spins of the talent wheel.
+			for i in arg.trim_prefix("--talents=").to_int():
+				Profile.gems += Talents.DRAW_GEMS
+				Profile.gold += Profile.draw_gold()
+				Profile.draw_talent()
+		elif arg == "--legendary":
+			# Testing aid: the next spin lands on a legendary talent.
+			Profile.talent_dry = Talents.PITY
 		elif arg.begins_with("--level="):
 			# Testing aid: jump to a level.
 			Profile.level = clampi(arg.trim_prefix("--level=").to_int(), 1, GameData.MAX_LEVEL)
@@ -108,6 +124,9 @@ func _ready() -> void:
 	if not Profile.last_run.is_empty():
 		_screen = "rewards"
 	show_screen(_screen)
+	if args.has("--spin"):
+		# Testing aid: open the talent wheel and let it spin by itself.
+		_spin_talent_wheel.call_deferred(true)
 
 
 ## The notch / status bar height on phones, in viewport pixels.
@@ -155,6 +174,8 @@ func show_screen(screen: String) -> void:
 	match screen:
 		"hero":
 			_build_hero()
+		"talents":
+			_build_talents()
 		"store":
 			_build_store()
 		"rewards":
@@ -210,6 +231,8 @@ func _build_nav() -> void:
 			b.pressed.connect(show_screen.bind(tab))
 		if tab == "profile":
 			_add_badge(b, Profile.achievements_ready(_progress.learned_count()))
+		elif tab == "talents":
+			_add_badge(b, Profile.draws_ready())
 		_nav.add_child(b)
 
 
@@ -1340,6 +1363,19 @@ func _build_rewards() -> void:
 	gold_row.add_child(gold_text)
 	body.add_child(gold_card)
 
+	var found_gems: int = run.get("gems", 0)
+	if found_gems > 0:
+		var gem_card := UIKit.card(UIKit.PANEL, UIKit.PINK, 2, 18)
+		var gem_row := UIKit.hbox(14)
+		gem_card.add_child(gem_row)
+		gem_row.add_child(GameIcon.make("ui", "gem", 48))
+		var gem_text := UIKit.vbox(0)
+		UIKit.expand(gem_text)
+		gem_text.add_child(UIKit.label("+%d gem%s" % [found_gems, "" if found_gems == 1 else "s"], 34, UIKit.PINK.lightened(0.2)))
+		gem_text.add_child(UIKit.label("You now have %d. Spin the talent wheel on the Talents tab for a permanent upgrade." % Profile.gems, 18, UIKit.TEXT_DIM, true))
+		gem_row.add_child(gem_text)
+		body.add_child(gem_card)
+
 	var loot: Array = run.loot.filter(func(p: Dictionary) -> bool: return Profile.bag.has(p))
 	var gear_card := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 18)
 	var gear_box := UIKit.vbox(12)
@@ -1396,6 +1432,233 @@ func _loot_cell(p: Dictionary) -> VBoxContainer:
 	name_label.custom_minimum_size.x = 132
 	cell.add_child(name_label)
 	return cell
+
+
+# --- Talents --------------------------------------------------------------
+
+func _build_talents() -> void:
+	var header := _header("Talents")
+	var gem_pill := UIKit.gem_pill(Profile.gems)
+	header.add_child(gem_pill)
+	header.move_child(gem_pill, header.get_child_count() - 2)
+	var body := UIKit.vbox(14)
+	_content.add_child(UIKit.scroller(body))
+	body.add_child(_wheel_card())
+
+	for tier in Talents.TIER_ORDER:
+		var ids := Talents.ids_of(tier)
+		var found := ids.filter(func(id: String) -> bool: return Profile.talent_level(id) > 0).size()
+		var color := Talents.tier_color(tier)
+		var heading := UIKit.label("%s   %d/%d" % [Talents.TIERS[tier].name.to_upper(), found, ids.size()], 20, color.lightened(0.3))
+		heading.custom_minimum_size.y = 34
+		heading.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		body.add_child(heading)
+		var grid := GridContainer.new()
+		grid.columns = 4
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		for id in ids:
+			var tile := _talent_tile(id, TALENT_SIZE)
+			tile.mouse_filter = Control.MOUSE_FILTER_PASS
+			_on_tap(tile, _show_talent.bind(id))
+			grid.add_child(tile)
+		body.add_child(grid)
+	var how := UIKit.label("Talents last forever and work in every run. Every boss drops a gem, and other rounds sometimes do. Landing on a talent you already own makes it stronger.", 18, UIKit.TEXT_DIM, true)
+	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(how)
+
+
+const TALENT_SIZE := 159.0
+
+
+## The card with the Spin button, what a spin costs and the odds.
+func _wheel_card() -> PanelContainer:
+	var c := UIKit.card(UIKit.PANEL, Color(UIKit.PINK, 0.6), 2, 20)
+	var box := UIKit.vbox(10)
+	c.add_child(box)
+	var top := UIKit.hbox(16)
+	top.add_child(_wheel_icon(120))
+	var text := UIKit.vbox(4)
+	UIKit.expand(text)
+	text.add_child(UIKit.label("Talent Wheel", 32))
+	text.add_child(UIKit.label("Spin it to win a permanent talent.", 20, Color(1, 1, 1, 0.8), true))
+	var odds := HFlowContainer.new()
+	odds.add_theme_constant_override("h_separation", 14)
+	odds.add_theme_constant_override("v_separation", 2)
+	for tier in Talents.TIER_ORDER:
+		odds.add_child(UIKit.label("%s %d%%" % [Talents.TIERS[tier].name, roundi(100.0 * Talents.TIERS[tier].slices / Talents.SLICES)], 18,
+			Talents.tier_color(tier).lightened(0.25)))
+	text.add_child(odds)
+	top.add_child(text)
+	box.add_child(top)
+
+	var spin := UIKit.button("SPIN", UIKit.PINK.darkened(0.15), 34, 92)
+	spin.disabled = not Profile.can_draw()
+	spin.pressed.connect(_spin_talent_wheel)
+	box.add_child(spin)
+
+	var cost := UIKit.hbox(8)
+	cost.alignment = BoxContainer.ALIGNMENT_CENTER
+	cost.add_child(UIKit.label("One spin costs", 20, UIKit.TEXT_DIM))
+	cost.add_child(GameIcon.make("ui", "gem", 28))
+	cost.add_child(UIKit.label(str(Talents.DRAW_GEMS), 22, UIKit.PINK.lightened(0.2)))
+	cost.add_child(UIKit.label("and", 20, UIKit.TEXT_DIM))
+	cost.add_child(UIKit.coin(24))
+	cost.add_child(UIKit.label(GameData.short(Profile.draw_gold()), 22, UIKit.GOLD))
+	box.add_child(cost)
+
+	var note := ""
+	var note_color := UIKit.TEXT_DIM
+	if not Talents.any_open(Profile.talents):
+		note = "Every talent is at its highest level. Well done!"
+	elif Profile.gems < Talents.DRAW_GEMS:
+		note = "You have no gems. Beat a boss (every 5th round) to get one."
+		note_color = UIKit.ORANGE.lightened(0.3)
+	elif Profile.gold < Profile.draw_gold():
+		note = "You need %s more gold." % GameData.short(Profile.draw_gold() - Profile.gold)
+		note_color = UIKit.ORANGE.lightened(0.3)
+	elif Profile.legendary_in() > 0:
+		var n := Profile.legendary_in()
+		note = "The next spin is sure to be Legendary!" if n == 1 else "A Legendary is certain within %d spins." % n
+		if n == 1:
+			note_color = Talents.tier_color("legendary").lightened(0.2)
+	if note != "":
+		var note_label := UIKit.label(note, 18, note_color, true)
+		note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(note_label)
+	return c
+
+
+## A small still picture of the wheel, in the tier colours.
+func _wheel_icon(size: float) -> Control:
+	var icon := Control.new()
+	icon.custom_minimum_size = Vector2(size, size)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.draw.connect(func() -> void:
+		var c := Vector2(size, size) / 2
+		var r := size * 0.44
+		var ink := Color(0.1, 0.07, 0.2)
+		icon.draw_circle(c, r + 5, ink)
+		var n := 10
+		for i in n:
+			var tier := "legendary" if i == 0 else ("rare" if i % 3 == 0 else "common")
+			var col := Talents.tier_color(tier).darkened(0.1 if i % 2 == 0 else 0.28)
+			var pts := PackedVector2Array([c])
+			for step in 5:
+				pts.append(c + Vector2.UP.rotated(TAU * (i + step / 4.0) / n) * r)
+			icon.draw_colored_polygon(pts, col)
+			icon.draw_line(c, pts[1], ink, 2.0, true)
+		icon.draw_circle(c, r * 0.24, ink)
+		icon.draw_circle(c, r * 0.17, UIKit.GOLD)
+		var tip := PackedVector2Array([c + Vector2(-9, -r - 8), c + Vector2(9, -r - 8), c + Vector2(0, -r + 12)])
+		icon.draw_colored_polygon(tip, UIKit.RED)
+		tip.append(tip[0])
+		icon.draw_polyline(tip, ink, 2.5, true))
+	return icon
+
+
+## A square tile for one talent, in its tier colour, with its icon, name
+## and level. A talent you have not found yet shows a question mark.
+func _talent_tile(id: String, size: float) -> Control:
+	var tier := Talents.tier_of(id)
+	var color := Talents.tier_color(tier)
+	var level := Profile.talent_level(id)
+	var k := size / TALENT_SIZE
+	var tile := Panel.new()
+	tile.custom_minimum_size = Vector2(size, size)
+	tile.clip_contents = false
+	if level == 0:
+		tile.add_theme_stylebox_override("panel", UIKit.style(Color(0.16, 0.15, 0.3), int(22 * k), Color(color, 0.3), int(3 * k), 0))
+		var unknown := GameIcon.make("ui", "mystery", size * 0.5)
+		unknown.position = Vector2(size * 0.25, size * 0.2)
+		unknown.modulate = Color(1, 1, 1, 0.22)
+		tile.add_child(unknown)
+		return tile
+	var tile_style := UIKit.style(color.darkened(0.6), int(22 * k), color, int(4 * k), 0)
+	if tier != "common":
+		# Rare and Legendary tiles glow.
+		tile_style.shadow_color = Color(color, 0.5)
+		tile_style.shadow_size = int((6 if tier == "rare" else 12) * k)
+	tile.add_theme_stylebox_override("panel", tile_style)
+	var icon := GameIcon.make("talent", id, size * 0.5)
+	icon.position = Vector2(size * 0.25, size * 0.08)
+	tile.add_child(icon)
+	var name_label := UIKit.label(Talents.LIST[id].name, int(17 * k), Color.WHITE)
+	var level_label := UIKit.label("MAX" if level >= Talents.max_level(id) else "Lv %d" % level, int(16 * k), color.lightened(0.4))
+	var y := size * 0.6
+	for l: Label in [name_label, level_label]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		l.add_theme_constant_override("outline_size", int(4 * k))
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.position = Vector2(0, y)
+		l.size = Vector2(size, size * 0.17)
+		y += size * 0.18
+		tile.add_child(l)
+	return tile
+
+
+## Details of one talent: what it gives now and at the next level.
+func _show_talent(id: String) -> void:
+	_close_popups()
+	var info: Dictionary = Talents.LIST[id]
+	var tier := Talents.tier_of(id)
+	var color := Talents.tier_color(tier)
+	var level := Profile.talent_level(id)
+	var top_level := Talents.max_level(id)
+	var box := _popup()
+	var top := UIKit.hbox(20)
+	var tile := _talent_tile(id, 170)
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	top.add_child(tile)
+	var text := UIKit.vbox(4)
+	UIKit.expand(text)
+	if level == 0:
+		text.add_child(UIKit.label("Not found yet", 34))
+		text.add_child(UIKit.label("%s talent" % Talents.TIERS[tier].name, 22, color.lightened(0.3)))
+		text.add_child(UIKit.label("Spin the talent wheel to find it. %d of the wheel's %d slices are %s." % [
+			Talents.TIERS[tier].slices, Talents.SLICES, Talents.TIERS[tier].name], 21, Color(1, 1, 1, 0.85), true))
+	else:
+		text.add_child(UIKit.label(info.name, 34))
+		text.add_child(UIKit.label("%s talent   Level %d of %d" % [Talents.TIERS[tier].name, level, top_level], 22, color.lightened(0.3)))
+		text.add_child(UIKit.label(Talents.text(id, level), 21, Color(1, 1, 1, 0.85), true))
+	top.add_child(text)
+	box.add_child(top)
+	if level > 0:
+		var next := UIKit.card(Color(0, 0, 0, 0.3), Color.TRANSPARENT, 0, 14)
+		var nb := UIKit.vbox(4)
+		next.add_child(nb)
+		if level < top_level:
+			nb.add_child(UIKit.label("Land on it again for level %d" % (level + 1), 20, color.lightened(0.3)))
+			nb.add_child(UIKit.label(Talents.text(id, level + 1), 19, UIKit.TEXT_DIM, true))
+		else:
+			nb.add_child(UIKit.label("This talent is at its highest level. It no longer shows up on the wheel.", 19, UIKit.TEXT_DIM, true))
+		box.add_child(next)
+	var ok := UIKit.button("Close", UIKit.PANEL_LIGHT, 26, 76)
+	ok.pressed.connect(_close_popups)
+	box.add_child(ok)
+
+
+## Pays for a spin and plays the wheel. The screen behind is refreshed when
+## the wheel closes, so the result is not given away early.
+func _spin_talent_wheel(auto := false) -> void:
+	var draw := Profile.draw_talent()
+	if draw.is_empty():
+		return
+	_close_popups()
+	var anim := TalentWheel.new()
+	anim.name = "PopupWheel"
+	anim.auto = auto
+	anim.setup(draw, _talent_tile)
+	anim.finished.connect(func() -> void:
+		anim.queue_free()
+		show_screen(_screen))
+	anim.again.connect(func() -> void:
+		anim.queue_free()
+		_spin_talent_wheel())
+	add_child(anim)
 
 
 # --- Store ----------------------------------------------------------------
@@ -1553,26 +1816,6 @@ func _build_profile() -> void:
 		h.add_child(name_label)
 		h.add_child(UIKit.label("%d/%d words" % [_learned_count(id), _words_of(id).size()], 20, UIKit.TEXT_DIM))
 		body.add_child(row)
-
-	body.add_child(_section("Permanent perks"))
-	var perks := UIKit.card(UIKit.PANEL, Color.TRANSPARENT, 0, 16)
-	var perk_rows := UIKit.vbox(12)
-	perks.add_child(perk_rows)
-	for id in GameData.PERKS:
-		var lv := _progress.perk_level(id)
-		if lv > 0:
-			var perk: Dictionary = GameData.PERKS[id]
-			var perk_row := UIKit.hbox(14)
-			perk_row.add_child(GameIcon.badge("perk", id, perk.color, 64))
-			var text := UIKit.vbox(0)
-			UIKit.expand(text)
-			text.add_child(UIKit.label("%s %d" % [perk.name, lv], 22))
-			text.add_child(UIKit.label(GameData.perk_text(id, lv), 18, UIKit.TEXT_DIM, true))
-			perk_row.add_child(text)
-			perk_rows.add_child(perk_row)
-	if perk_rows.get_child_count() == 0:
-		perk_rows.add_child(UIKit.label("Beat a boss (every 5th round) to earn a perk that lasts forever.", 20, Color(1, 1, 1, 0.8), true))
-	body.add_child(perks)
 
 	body.add_child(_section("Recent runs"))
 	if Profile.history.is_empty():
@@ -1743,7 +1986,7 @@ func _build_settings() -> void:
 		_progress = WordProgress.new()
 		show_screen("home"))
 	body.add_child(reset)
-	body.add_child(UIKit.label("Deletes your gold, level, training, gear, run history, streak, achievements, word progress and permanent perks. Sound and vibration settings are kept.", 18, UIKit.TEXT_DIM, true))
+	body.add_child(UIKit.label("Deletes your gold, gems, level, training, talents, gear, run history, streak, achievements and word progress. Sound and vibration settings are kept.", 18, UIKit.TEXT_DIM, true))
 
 	body.add_child(_section("About"))
 	body.add_child(UIKit.label("%s  v%s\nLearn words by fighting with them." % [

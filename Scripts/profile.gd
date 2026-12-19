@@ -1,7 +1,7 @@
 extends Node
 ## The player's profile, loaded once at startup (autoload "Profile").
-## Holds everything that lasts between runs apart from word stats and
-## permanent perks (those are in WordProgress): name and look, the gear
+## Holds everything that lasts between runs apart from word stats (those
+## are in WordProgress): name and look, gold and gems, talents, the gear
 ## bag and what is equipped, the chosen deck, run history and settings.
 
 signal changed
@@ -12,6 +12,12 @@ const HISTORY_SIZE := 20
 var player_name := "Hero"
 var skin := 0
 var gold := 0
+## Gems drop in runs and pay for spins of the talent wheel. See Talents.
+var gems := 0
+## Talent id -> level. Talents last forever and work in every run.
+var talents := {}
+## Spins in a row that did not land on a legendary talent (Talents.PITY).
+var talent_dry := 0
 var deck_id := GameData.DEFAULT_DECK
 ## The global level you play next, the same for every deck. Beating it
 ## unlocks the next one. See GameData.level_mult.
@@ -78,6 +84,15 @@ func load_profile() -> void:
 	player_name = file.get_value("player", "name", "Hero")
 	skin = file.get_value("player", "skin", 0)
 	gold = file.get_value("player", "gold", 0)
+	gems = file.get_value("player", "gems", 0)
+	talents = file.get_value("talents", "levels", _old_perks() if not file.has_section("talents") else {})
+	talent_dry = file.get_value("talents", "dry", 0)
+	# Drop anything that no longer exists after an update.
+	for id in talents.keys():
+		if not Talents.LIST.has(id):
+			talents.erase(id)
+		else:
+			talents[id] = clampi(talents[id], 1, Talents.max_level(id))
 	deck_id = file.get_value("player", "deck", GameData.DEFAULT_DECK)
 	level = clampi(file.get_value("player", "level", 1), 1, GameData.MAX_LEVEL)
 	training = {"atk": 0, "hp": 0}
@@ -119,6 +134,9 @@ func save() -> void:
 	file.set_value("player", "name", player_name)
 	file.set_value("player", "skin", skin)
 	file.set_value("player", "gold", gold)
+	file.set_value("player", "gems", gems)
+	file.set_value("talents", "levels", talents)
+	file.set_value("talents", "dry", talent_dry)
 	file.set_value("player", "deck", deck_id)
 	file.set_value("player", "level", level)
 	file.set_value("player", "training", training)
@@ -281,11 +299,12 @@ static func run_drops(_wave: int) -> int:
 ## `stage` is the global level that was played and `cleared` whether it was
 ## beaten, which unlocks the next one. `hero_level` is the level the hero
 ## reached during the run.
-func finish_run(deck: String, stage: int, cleared: bool, wave: int, right: int, wrong: int, hero_level: int, bosses: int, earned_gold := 0) -> Array:
+func finish_run(deck: String, stage: int, cleared: bool, wave: int, right: int, wrong: int, hero_level: int, bosses: int, earned_gold := 0, earned_gems := 0) -> Array:
 	if cleared and stage == level:
 		level = mini(level + 1, GameData.MAX_LEVEL)
 	gold += earned_gold
 	totals.gold += earned_gold
+	gems += earned_gems
 	var loot := []
 	for i in run_drops(wave):
 		var drop := Equipment.roll_drop()
@@ -300,7 +319,7 @@ func finish_run(deck: String, stage: int, cleared: bool, wave: int, right: int, 
 	totals.bosses += bosses
 	best[deck] = maxi(best.get(deck, 0), wave)
 	history.push_front({"deck": deck, "stage": stage, "cleared": cleared, "wave": wave, "right": right, "wrong": wrong, "level": hero_level,
-		"loot": loot.size(), "gold": earned_gold, "bosses": bosses, "time": Time.get_unix_time_from_system()})
+		"loot": loot.size(), "gold": earned_gold, "gems": earned_gems, "bosses": bosses, "time": Time.get_unix_time_from_system()})
 	history = history.slice(0, HISTORY_SIZE)
 	save()
 	return loot
@@ -320,6 +339,68 @@ func open_chest(chest_id: String) -> Array:
 	totals.loot += loot.size()
 	save()
 	return loot
+
+
+# --- Talents --------------------------------------------------------------
+
+func talent_level(id: String) -> int:
+	return talents.get(id, 0)
+
+
+## What a talent gives at the level you own, 0 if you don't have it.
+func talent_value(id: String) -> float:
+	return Talents.value(id, talent_level(id))
+
+
+## Gold for one spin of the talent wheel.
+func draw_gold() -> int:
+	return Talents.draw_gold(level)
+
+
+func can_draw() -> bool:
+	return gems >= Talents.DRAW_GEMS and gold >= draw_gold() and Talents.any_open(talents)
+
+
+## How many spins you can pay for right now.
+func draws_ready() -> int:
+	if not Talents.any_open(talents):
+		return 0
+	return mini(gems / Talents.DRAW_GEMS, gold / maxi(1, draw_gold()))
+
+
+## Spins until a legendary is certain, or 0 if every legendary is maxed.
+func legendary_in() -> int:
+	if Talents.open_ids("legendary", talents).is_empty():
+		return 0
+	return maxi(1, Talents.PITY - talent_dry)
+
+
+## Pays for one spin of the talent wheel and gives you the talent it lands
+## on. Returns {wheel, slice, id, level} for the wheel to show, where level
+## is the talent's new level, or {} if you can't pay or all are maxed.
+func draw_talent() -> Dictionary:
+	if not can_draw():
+		return {}
+	var wheel := Talents.build_wheel(talents)
+	var slice := Talents.roll(wheel, legendary_in() == 1)
+	var id: String = wheel[slice]
+	gems -= Talents.DRAW_GEMS
+	gold -= draw_gold()
+	talents[id] = talent_level(id) + 1
+	talent_dry = 0 if Talents.tier_of(id) == "legendary" else talent_dry + 1
+	save()
+	return {"wheel": wheel, "slice": slice, "id": id, "level": talents[id]}
+
+
+## Perks from before talents were kept with the word stats. They are the
+## common talents now, with the same ids.
+func _old_perks() -> Dictionary:
+	var file := ConfigFile.new()
+	var found := {}
+	if file.load(WordProgress.PATH) == OK and file.has_section("perks"):
+		for id in file.get_section_keys("perks"):
+			found[id] = file.get_value("perks", id, 0)
+	return found
 
 
 # --- Training -------------------------------------------------------------
@@ -517,8 +598,8 @@ func vibrate(ms := 40) -> void:
 		Input.vibrate_handheld(ms)
 
 
-## Wipes all progress: gold, level, training, gear, run history, totals,
-## the daily streak, achievement claims, word stats and permanent perks.
+## Wipes all progress: gold, gems, level, training, talents, gear, run
+## history, totals, the daily streak, achievement claims and word stats.
 ## Only the sound, speed and vibration settings are kept. The streak does
 ## not restart until tomorrow, so a reset leaves 0 gold and a 0 streak.
 func reset_all() -> void:

@@ -1,6 +1,6 @@
 class_name GameIcon
 extends Control
-## Small hand-drawn icons for cards, skills, weapons, relics, perks and
+## Small hand-drawn icons for cards, skills, weapons, relics, talents and
 ## blessings, so the game can show a picture instead of a line of text.
 ## Everything is drawn with shapes in a 100x100 box, so icons stay sharp
 ## at any size and need no image files.
@@ -21,6 +21,7 @@ const ICE := Color(0.6, 0.9, 1.0)
 const BOLT := Color(1.0, 0.9, 0.25)
 const PAPER := Color(0.98, 0.95, 0.88)
 const PURPLE := Color(0.62, 0.38, 0.95)
+const GEM := Color(1.0, 0.42, 0.78)
 
 ## Which drawing each game id uses, per kind.
 const SHAPES := {
@@ -39,8 +40,11 @@ const SHAPES := {
 	"relic": {"twin_souls": "twins", "glass_dice": "dice", "berserker": "axe",
 		"chain_reaction": "explosion", "overclock": "gear", "phoenix": "feather",
 		"endless": "infinity", "time_warp": "hourglass", "golden": "golden_card", "lucky": "clover"},
-	"perk": {"tough": "heart", "might": "dumbbell", "scholar": "book", "armor": "chestplate",
-		"recovery": "medkit", "keen": "eye"},
+	"talent": {"tough": "heart", "might": "dumbbell", "scholar": "book", "armor": "chestplate",
+		"recovery": "medkit", "keen": "eye", "fortune": "coin_stack", "gem_finder": "gem_search",
+		"mender": "green_heart", "pocket": "purse", "phoenix": "feather", "prodigy": "rocket",
+		"slayer": "crown_sword"},
+	"ui": {"gem": "gem", "mystery": "mystery"},
 	"blessing": {"classic": "card", "reverse": "swap", "sentence": "speech", "glass": "cannon",
 		"fire": "flame", "big_deck": "card_stack", "speed": "stopwatch"},
 }
@@ -48,8 +52,8 @@ const SHAPES := {
 var shape := ""
 
 
-## An icon for a game id. `kind` is card, ability, weapon, relic, perk or
-## blessing. Unknown ids draw a plain star rather than failing.
+## An icon for a game id. `kind` is card, ability, weapon, relic, talent,
+## blessing or ui. Unknown ids draw a plain star rather than failing.
 static func make(kind: String, id: String, icon_size := 64.0) -> GameIcon:
 	var icon := GameIcon.new()
 	icon.shape = SHAPES.get(kind, {}).get(id, "star")
@@ -189,6 +193,19 @@ func _plus(at: Vector2, s := 1.0, color := Color.WHITE) -> void:
 func _shield_shape(at: Vector2, s := 1.0, color := Color(0.45, 0.6, 0.85)) -> void:
 	_fill(_pts([0, -38, 32, -28, 30, 6, 0, 38, -30, 6, -32, -28], at, 0, s), color)
 	draw_colored_polygon(_pts([0, -30, 0, 28, -22, 4, -24, -22], at, 0, s), Color(1, 1, 1, 0.18))
+
+
+## A cut gem seen from the side: flat top, point at the bottom.
+func _gem(at: Vector2, s := 1.0, color := GEM) -> void:
+	var outline := _pts([-30, -14, -16, -32, 16, -32, 30, -14, 0, 36], at, 0, s)
+	draw_colored_polygon(outline, color)
+	draw_colored_polygon(_pts([-16, -32, 16, -32, 9, -14, -9, -14], at, 0, s), color.lightened(0.5))
+	draw_colored_polygon(_pts([-30, -14, -16, -32, -9, -14], at, 0, s), color.lightened(0.25))
+	draw_colored_polygon(_pts([-9, -14, 9, -14, 0, 36], at, 0, s), color.lightened(0.15))
+	draw_colored_polygon(_pts([9, -14, 30, -14, 0, 36], at, 0, s), color.darkened(0.2))
+	draw_polyline(_pts([-30, -14, 30, -14], at, 0, s), Color(INK, 0.5), 2.0, true)
+	outline.append(outline[0])
+	draw_polyline(outline, INK, 4.0, true)
 
 
 func _card_shape(at: Vector2, angle := 0.0, s := 1.0, fill := PAPER, border := Color(0.86, 0.26, 0.2)) -> void:
@@ -581,7 +598,7 @@ func _icon_clover() -> void:
 	draw_circle(Vector2(50, 50), 6, Color(0.2, 0.65, 0.3))
 
 
-# --- Perks -------------------------------------------------------------------
+# --- Talents -----------------------------------------------------------------
 
 func _icon_heart() -> void:
 	_heart(Vector2(50, 52), 1.2)
@@ -623,6 +640,63 @@ func _icon_eye() -> void:
 	_circle(Vector2(50, 50), 17, Color(0.95, 0.3, 0.55))
 	draw_circle(Vector2(50, 50), 8, INK)
 	draw_circle(Vector2(45, 45), 4, Color.WHITE)
+
+
+func _icon_coin_stack() -> void:
+	for at in [Vector2(34, 64), Vector2(66, 64), Vector2(50, 36)]:
+		_circle(at, 21, GOLD)
+		draw_arc(at, 13, 0, TAU, 24, GOLD.darkened(0.3), 3, true)
+
+
+func _icon_gem_search() -> void:
+	_gem(Vector2(42, 44), 1.0)
+	_stroke(PackedVector2Array([Vector2(76, 76), Vector2(90, 90)]), WOOD, 7)
+	draw_circle(Vector2(64, 64), 17, Color(0.8, 0.95, 1, 0.4))
+	_arc(Vector2(64, 64), 17, 0, TAU, STEEL, 5)
+
+
+func _icon_green_heart() -> void:
+	_heart(Vector2(50, 52), 1.2, Color(0.25, 0.78, 0.45))
+	_plus(Vector2(50, 50), 1.0)
+
+
+func _icon_purse() -> void:
+	var leather := Color(0.72, 0.46, 0.24)
+	_fill(_pts([-16, -34, -6, -28, 0, -36, 6, -28, 16, -34, 12, -20, -12, -20], Vector2(50, 54)), leather.lightened(0.15))
+	_fill(_pts([-22, -10, -12, -22, 12, -22, 22, -10, 32, 20, 22, 36, -22, 36, -32, 20], Vector2(50, 54)), leather)
+	_fill(_rect(Vector2(50, 33), 30, 8), GOLD, 3)
+	_circle(Vector2(50, 66), 12, GOLD, 3)
+
+
+func _icon_rocket() -> void:
+	var at := Vector2(46, 54)
+	var turn := 0.7
+	_fill(_pts([-8, 18, 0, 44, 8, 18], at, turn), FLAME, 3)
+	_fill(_pts([-14, 2, -30, 24, -14, 18], at, turn), HEART, 3)
+	_fill(_pts([14, 2, 30, 24, 14, 18], at, turn), HEART, 3)
+	_fill(_pts([0, -46, 14, -22, 14, 18, -14, 18, -14, -22], at, turn), Color.WHITE)
+	_circle(at + Vector2(0, -12).rotated(turn), 8, Color(0.4, 0.8, 1), 3)
+
+
+func _icon_crown_sword() -> void:
+	_sword(Vector2(50, 58), 0.0, 0.95)
+	_fill(_pts([-32, 16, -32, -12, -16, 2, 0, -16, 16, 2, 32, -12, 32, 16], Vector2(50, 74)), GOLD)
+	for x in [-18, 0, 18]:
+		draw_circle(Vector2(50 + x, 82), 4, HEART)
+
+
+# --- Menu bits ---------------------------------------------------------------
+
+func _icon_gem() -> void:
+	_gem(Vector2(50, 48), 1.3)
+
+
+## A question mark, for talents not found yet.
+func _icon_mystery() -> void:
+	var c := Color(1, 1, 1, 0.9)
+	draw_arc(Vector2(50, 36), 17, -PI, PI * 0.5, 24, c, 11, true)
+	draw_line(Vector2(50, 53), Vector2(50, 64), c, 11, true)
+	draw_circle(Vector2(50, 82), 7, c)
 
 
 # --- Blessings ---------------------------------------------------------------

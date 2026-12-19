@@ -247,24 +247,6 @@ static func weapon_info(id: String) -> Dictionary:
 	return FUSIONS[id] if FUSIONS.has(id) else WEAPONS[id]
 
 
-## Permanent perks. Beating a boss lets you pick one, and it stays for
-## every future run (saved with your word progress). Each can be taken
-## up to MAX_PERK_LEVEL times. value: how much one level gives.
-const MAX_PERK_LEVEL := 10
-const PERKS := {
-	"tough": {"name": "Tough", "desc": "+%d max HP at the start of every run.", "value": 10, "color": Color(0.22, 0.72, 0.4)},
-	"might": {"name": "Might", "desc": "+%d ATK at the start of every run.", "value": 1, "color": Color(0.86, 0.26, 0.2)},
-	"scholar": {"name": "Scholar", "desc": "+%d%% XP from enemies in every run.", "value": 8, "color": Color(0.62, 0.32, 0.88)},
-	"armor": {"name": "Armor", "desc": "Start every round with %d shield in every run.", "value": 4, "color": Color(0.5, 0.58, 0.68)},
-	"recovery": {"name": "Recovery", "desc": "Heal %d%% more of your max HP after every boss.", "value": 3, "color": Color(0.3, 0.85, 0.6)},
-	"keen": {"name": "Keen Eye", "desc": "+%d%% chance for a critical hit (double damage) in every run.", "value": 3, "color": Color(0.95, 0.3, 0.55)},
-}
-
-
-static func perk_text(id: String, level: int) -> String:
-	return PERKS[id].desc % (PERKS[id].value * level)
-
-
 ## The word decks that ship with the game. Decks the player imports or
 ## downloads are added by DeckLibrary. Each deck keeps its own best wave. language: used in prompts like "Say it in German".
 const DECKS := {
@@ -316,7 +298,7 @@ static func global_round(level: int, round_in_level: int) -> int:
 
 
 ## How much stronger (HP and attack) enemies are on each level. Two parts:
-## an early climb that soaks up the perks and gear a player collects over
+## an early climb that soaks up the talents and gear a player collects over
 ## the first hundred or so levels (it levels off at 7x), and a steady
 ## growth of 2.5% per level that training keeps up with.
 ## Level 1: x1, 10: x2.3, 50: x15, 100: x67, 200: x920, 500: x1.6M.
@@ -343,7 +325,7 @@ static func level_gold_mult(level: int) -> float:
 
 ## --- Training -------------------------------------------------------------
 ## Gold buys training levels that last forever and never stop. This is how
-## the hero keeps up with levels in the hundreds, where gear and perks are
+## the hero keeps up with levels in the hundreds, where gear and talents are
 ## long maxed out. Each level multiplies the stat by TRAINING_STEP and costs
 ## a bit more than the last.
 const TRAINING := {
