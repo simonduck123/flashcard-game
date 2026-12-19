@@ -160,6 +160,17 @@ static func gold_pill(amount: int) -> PanelContainer:
 	return p
 
 
+## A gem counter pill. Gems pay for spins of the talent wheel.
+static func gem_pill(amount: int) -> PanelContainer:
+	var p := card(Color(0, 0, 0, 0.35), PINK, 2, 10)
+	var row := hbox(8)
+	row.add_child(GameIcon.make("ui", "gem", 28))
+	row.add_child(label(GameData.short(amount), 26, PINK.lightened(0.2)))
+	p.add_child(row)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return p
+
+
 static func coin(size: float) -> Panel:
 	var c := Panel.new()
 	c.custom_minimum_size = Vector2(size, size)

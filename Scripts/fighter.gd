@@ -49,6 +49,8 @@ var walking := false
 ## Drives the idle animation, the hit shake and blinking.
 var _time := randf() * 10.0
 var _hurt := 0.0
+## The hit flash, which also fades the fighter out when it dies.
+var _flash: Tween
 var _blink := randf_range(1.0, 4.0)
 
 
@@ -89,7 +91,10 @@ func take_damage(amount: int, color := Color(1, 0.85, 0.2), big := false) -> int
 	queue_redraw()
 	_hurt = 1.0
 	burst(color if lost > 0 else Color(0.75, 0.85, 1.0), 10)
+	if _flash != null:
+		_flash.kill()
 	var flash := create_tween()
+	_flash = flash
 	flash.tween_property(self, "modulate", Color(1, 0.4, 0.4), 0.08)
 	flash.tween_property(self, "modulate", Color.WHITE, 0.12)
 	if hp == 0:
@@ -98,6 +103,17 @@ func take_damage(amount: int, color := Color(1, 0.85, 0.2), big := false) -> int
 		flash.tween_property(self, "modulate:a", 0.0, 0.3)
 		flash.tween_callback(func() -> void: died.emit())
 	return lost
+
+
+## Brings a fallen fighter back with `amount` hp (the Second Life talent).
+func revive(amount: int) -> void:
+	if _flash != null:
+		_flash.kill()
+	hp = clampi(amount, 1, max_hp)
+	modulate = Color.WHITE
+	float_text("+" + GameData.short(hp), Color(0.4, 1, 0.5), true)
+	burst(Color(1, 0.75, 0.3), 26)
+	queue_redraw()
 
 
 func heal(amount: int) -> void:

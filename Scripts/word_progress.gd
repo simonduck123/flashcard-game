@@ -75,18 +75,10 @@ func is_learned(word: String) -> bool:
 func learned_count() -> int:
 	var count := 0
 	for section in _file.get_sections():
+		# "perks" is left over from saves made before talents (see Profile).
 		if section != "meta" and section != "perks" and is_learned(section):
 			count += 1
 	return count
-
-
-func perk_level(id: String) -> int:
-	return _file.get_value("perks", id, 0)
-
-
-func add_perk(id: String) -> void:
-	_file.set_value("perks", id, perk_level(id) + 1)
-	save()
 
 
 func save() -> void:
