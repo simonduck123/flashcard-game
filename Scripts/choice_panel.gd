@@ -1,7 +1,7 @@
 class_name ChoicePanel
 extends Control
 ## A full screen "pick one" overlay. Used for the run blessing, level up
-## abilities, the new card after each round and the end of a run.
+## abilities, the new word card after each round and the end of a run.
 ## Each option is a big tappable tile, stacked for a portrait screen.
 
 signal chosen(index: int)
@@ -12,6 +12,7 @@ static var autoplay := false
 var _title: Label
 var _subtitle: Label
 var _list: VBoxContainer
+var _header: Control
 var _open := false
 
 
@@ -50,10 +51,19 @@ func _ready() -> void:
 
 ## `options`: [{title, body, tag, color, (big), (note), (icon: [kind, id])}].
 ## The icon is a GameIcon shown in a round badge. Emits `chosen` once.
-func ask(title: String, subtitle: String, options: Array) -> int:
+## `header`: an optional control shown above the options, such as a card.
+func ask(title: String, subtitle: String, options: Array, header: Control = null) -> int:
 	_title.text = title
+	_title.visible = not title.is_empty()
 	_subtitle.text = subtitle
 	_subtitle.visible = not subtitle.is_empty()
+	if _header:
+		_header.queue_free()
+		_header = null
+	if header:
+		_header = header
+		_list.get_parent().add_child(header)
+		_list.get_parent().move_child(header, _subtitle.get_index())
 	for old in _list.get_children():
 		old.queue_free()
 	for i in options.size():
