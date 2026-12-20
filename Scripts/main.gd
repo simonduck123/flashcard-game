@@ -7,7 +7,7 @@ extends Node2D
 ## fire and so on. Right answers in a row build a streak multiplier, and
 ## the same card type twice in a row is a chain. Enemies count down and hit
 ## back. Kills give XP, every level up offers a new or upgraded ability, and
-## every cleared round lets you pick a new word card. Each card asks its word
+## every cleared round shows a new word card with two powers to pick from. Each card asks its word
 ## in a random direction, and the starting words are
 ## the ones you have seen least lately, so no two runs feel the same.
 ##
@@ -771,8 +771,10 @@ func _wave_clear() -> void:
 	await _start_wave()
 
 
-## Every cleared round teaches one new word. You choose what kind of card
-## it becomes. Once every word is in the deck, you level up a card instead.
+## Every cleared round teaches one new word. The word and its meaning
+## show big on a card, with just two powers to pick from below it, so the
+## choice stays quick for new players. Once every word is in the deck, you
+## level up a card instead.
 func _new_word_pick() -> void:
 	var fresh := progress.take_fresh(pool, 1)
 	if fresh.is_empty():
@@ -782,19 +784,52 @@ func _new_word_pick() -> void:
 	# The word after a boss comes one level stronger.
 	if wave % GameData.BOSS_EVERY == 0:
 		card.power += 1
-	var types: Array = GameData.CARD_TYPES.keys()
-	types.shuffle()
-	types = types.slice(0, 3)
+	# Two different types, each rolled by how common it is.
+	var first := GameData.random_card_type()
+	var second := first
+	while second == first:
+		second = GameData.random_card_type()
+	var types := [first, second]
 	var options := types.map(func(id: String) -> Dictionary:
 		var type: Dictionary = GameData.CARD_TYPES[id]
-		return {"title": type.name, "tag": "POWER", "body": type.help, "color": type.color, "icon": ["card", id]})
-	var subtitle := "New word:  %s  =  %s\nChoose the power this card will have." % [card.word, card.translation]
-	if card.power > 1:
-		subtitle += " It starts at Lv %d." % card.power
-	card["type"] = types[await choice.ask(card.word, subtitle, options)]
+		return {"title": type.name, "body": type.info, "color": type.color, "icon": ["card", id]})
+	card["type"] = types[await choice.ask("", "Pick its power", options, _new_word_card(card))]
 	deck.append(card)
 	# The new word shows up right away so you practise it.
 	draw_pile.append(card)
+
+
+## The big card that shows a new word and its meaning.
+func _new_word_card(card: Dictionary) -> Control:
+	var holder := CenterContainer.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var face := Control.new()
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.custom_minimum_size = Vector2(500, 340)
+	holder.add_child(face)
+	face.add_child(SwipeCard.make_panel(UIKit.GOLD, Color(0.98, 0.95, 0.88)))
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 10)
+	face.add_child(box)
+	var heading := "NEW WORD" if card.power <= 1 else "NEW WORD  ·  Lv %d" % card.power
+	var tag := SwipeCard.label(heading, 22, Color(0.55, 0.42, 0.1))
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(tag)
+	var word_text: String = card.word
+	var word := SwipeCard.label(word_text, 64 if word_text.length() <= 12 else (46 if word_text.length() <= 22 else 34), Color(0.12, 0.1, 0.08))
+	word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	word.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	word.custom_minimum_size.x = 460
+	box.add_child(word)
+	var meaning := SwipeCard.label(card.translation, 36, Color(0.12, 0.1, 0.08, 0.6))
+	meaning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	meaning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	meaning.custom_minimum_size.x = 460
+	box.add_child(meaning)
+	return holder
 
 
 ## Three cards from the deck to choose from; the picked one levels up.
