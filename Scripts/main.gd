@@ -715,7 +715,8 @@ func _offer_option(offer: Dictionary) -> Dictionary:
 				"tag": "NEW SKILL" if next == 1 else "SKILL Lv %d > %d" % [next - 1, next]}
 
 
-## After a boss: pick one wild relic that changes the rest of the run.
+## After a mini or big boss: pick one wild relic that changes the rest of
+## the run. The final boss ends the run, so it pays extra gems instead.
 func _relic_pick() -> void:
 	var ids: Array = GameData.RELICS.keys().filter(func(id: String) -> bool: return not relics.has(id))
 	if ids.is_empty():
@@ -756,8 +757,9 @@ func _wave_clear() -> void:
 	gold += wave_gold
 	Sfx.play("coins")
 	_announce("+%s gold" % GameData.short(wave_gold), UIKit.GOLD)
-	# Gems for the talent wheel: every boss drops one, other rounds sometimes.
-	var found := Talents.BOSS_GEMS if boss_round else int(randf() * 100.0 < Talents.GEM_CHANCE + talent_value("gem_finder"))
+	# Gems for the talent wheel: every boss drops some, other rounds sometimes.
+	var final_boss := wave >= GameData.ROUNDS_PER_LEVEL
+	var found := Talents.boss_gems(final_boss) if boss_round else int(randf() * 100.0 < Talents.GEM_CHANCE + talent_value("gem_finder"))
 	if found > 0:
 		gems += found
 		_announce("+%d gem%s" % [found, "" if found == 1 else "s"], GEM_COLOR)
@@ -766,10 +768,11 @@ func _wave_clear() -> void:
 	_update_hud()
 	if boss_round:
 		bosses_beaten += 1
-		await _relic_pick()
-	if wave >= GameData.ROUNDS_PER_LEVEL:
+	if final_boss:
 		await _level_cleared()
 		return
+	if boss_round:
+		await _relic_pick()
 	await _new_word_pick()
 	if wave == encounter_at:
 		await _encounter()

@@ -232,7 +232,7 @@ const FUSIONS := {
 		"desc": "Every 5 right answers, every enemy loses 25% of its HP and you gain that much shield."},
 }
 
-## Wild run-changing relics. Pick one after every boss.
+## Wild run-changing relics. Pick one after every boss but the last.
 const RELICS := {
 	"twin_souls": {"name": "Twin Souls", "desc": "Every card you answer right fires twice. In return, enemies have +50% HP.", "color": Color(0.85, 0.85, 1)},
 	"glass_dice": {"name": "Loaded Dice", "desc": "+25% chance for a critical hit, and critical hits deal 4 times the damage instead of double.", "color": Color(0.95, 0.3, 0.55)},

@@ -1463,7 +1463,7 @@ func _build_talents() -> void:
 			_on_tap(tile, _show_talent.bind(id))
 			grid.add_child(tile)
 		body.add_child(grid)
-	var how := UIKit.label("Talents last forever and work in every run. Every boss drops a gem, and other rounds sometimes do. Landing on a talent you already own makes it stronger.", 18, UIKit.TEXT_DIM, true)
+	var how := UIKit.label("Talents last forever and work in every run. Every boss drops a gem, the final boss drops %d, and other rounds sometimes drop one. Landing on a talent you already own makes it stronger." % Talents.FINAL_BOSS_GEMS, 18, UIKit.TEXT_DIM, true)
 	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(how)
 

@@ -28,9 +28,12 @@ const PITY := 30
 ## level pays.
 const DRAW_GEMS := 1
 const DRAW_GOLD := 30.0
-## Every boss round drops a gem. A normal round drops one with this chance
-## (in %), plus the Gem Finder talent. About 6 gems for a cleared level.
+## Every boss round drops a gem, and the final boss drops more, because the
+## run ends there and a relic would be wasted. A normal round drops one with
+## this chance (in %), plus the Gem Finder talent. About 8 gems for a
+## cleared level.
 const BOSS_GEMS := 1
+const FINAL_BOSS_GEMS := 3
 const GEM_CHANCE := 15.0
 
 ## id -> {name, desc (formatted with value * level), value, tier, color}.
@@ -53,6 +56,11 @@ const LIST := {
 	"prodigy": {"name": "Head Start", "tier": "legendary", "desc": "Start every run with %d extra free skill picks.", "value": 1, "color": Color(0.4, 0.8, 1)},
 	"slayer": {"name": "Giant Slayer", "tier": "legendary", "desc": "Your cards and weapons deal +%d%% damage to bosses.", "value": 15, "color": Color(0.9, 0.25, 0.3)},
 }
+
+
+## Gems for beating a boss. `final`: the last boss of the level.
+static func boss_gems(final: bool) -> int:
+	return FINAL_BOSS_GEMS if final else BOSS_GEMS
 
 
 static func tier_of(id: String) -> String:
