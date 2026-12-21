@@ -171,6 +171,11 @@ static func gem_pill(amount: int) -> PanelContainer:
 	return p
 
 
+## Changes the number on a gold or gem pill.
+static func set_pill(pill: PanelContainer, amount: int) -> void:
+	(pill.get_child(0).get_child(1) as Label).text = GameData.short(amount)
+
+
 static func coin(size: float) -> Panel:
 	var c := Panel.new()
 	c.custom_minimum_size = Vector2(size, size)

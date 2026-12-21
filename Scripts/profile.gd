@@ -352,20 +352,25 @@ func talent_value(id: String) -> float:
 	return Talents.value(id, talent_level(id))
 
 
+## Gems for the next spin of the talent wheel. Goes up with your level.
+func draw_gems() -> int:
+	return Talents.draw_gems(level)
+
+
 ## Gold for one spin of the talent wheel.
 func draw_gold() -> int:
 	return Talents.draw_gold(level)
 
 
 func can_draw() -> bool:
-	return gems >= Talents.DRAW_GEMS and gold >= draw_gold() and Talents.any_open(talents)
+	return gems >= draw_gems() and gold >= draw_gold() and Talents.any_open(talents)
 
 
 ## How many spins you can pay for right now.
 func draws_ready() -> int:
 	if not Talents.any_open(talents):
 		return 0
-	return mini(gems / Talents.DRAW_GEMS, gold / maxi(1, draw_gold()))
+	return mini(gems / draw_gems(), gold / maxi(1, draw_gold()))
 
 
 ## Spins until a legendary is certain, or 0 if every legendary is maxed.
@@ -384,7 +389,7 @@ func draw_talent() -> Dictionary:
 	var wheel := Talents.build_wheel(talents)
 	var slice := Talents.roll(wheel, legendary_in() == 1)
 	var id: String = wheel[slice]
-	gems -= Talents.DRAW_GEMS
+	gems -= draw_gems()
 	gold -= draw_gold()
 	talents[id] = talent_level(id) + 1
 	talent_dry = 0 if Talents.tier_of(id) == "legendary" else talent_dry + 1
