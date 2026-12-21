@@ -36,7 +36,7 @@ extends Node2D
 
 const MENU_SCENE := "res://Scenes/Menu.tscn"
 const START_DECK := 8
-const BASE_ATK := 10
+const BASE_ATK := 8
 ## Each right answer in a streak adds this much damage, up to STREAK_CAP.
 const STREAK_STEP := 0.1
 const STREAK_CAP := 15
@@ -99,6 +99,7 @@ var run_over := false
 var gold := 0                           # earned this run, paid out at the end
 var gems := 0                           # earned this run, for the talent wheel
 var revived := false                    # the Second Life talent was used
+var wave_cards := 0                     # cards played this round, for autoplay stats
 ## Coins drop from enemies and are spent in encounters during this run only.
 var coins := 0:
 	set(value):
@@ -150,6 +151,7 @@ func _ready() -> void:
 	atk_scale = Profile.training_mult("atk")
 	hp_scale = Profile.training_mult("hp")
 	track.level_mult = GameData.level_mult(stage)
+	track.enemy_hp = GameData.enemy_hp_mult(stage)
 	language = Profile.deck().language
 	gear = Profile.gear_stats()
 	pet = Profile.pet()
@@ -288,6 +290,7 @@ func _answer(side: int) -> void:
 	if resolving or active == null:
 		return
 	resolving = true
+	wave_cards += 1
 	var correct: bool = side == question.answer_side
 	var fast := Time.get_ticks_msec() / 1000.0 - asked_at <= QUICK_TIME
 	var card := active.data
@@ -740,6 +743,9 @@ func _relic_pick() -> void:
 ## A round is beaten: pick a new card, and the next round comes. Beating a
 ## boss is the only thing that heals.
 func _wave_clear() -> void:
+	if autoplay:
+		print("CLEAR round %d  cards %d  hp %d/%d" % [wave, wave_cards, track.player.hp, track.player.max_hp])
+	wave_cards = 0
 	await get_tree().create_timer(0.5).timeout
 	var boss_round := wave % GameData.BOSS_EVERY == 0
 	if boss_round:
