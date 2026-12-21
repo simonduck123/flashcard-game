@@ -31,6 +31,9 @@ var _import_name := ""
 var _import_language := ""
 var _import_text := ""
 var _file_dialog: FileDialog
+## The counters in the header of the open screen.
+var _gold_pill: PanelContainer
+var _gem_pill: PanelContainer
 
 
 func _ready() -> void:
@@ -87,7 +90,7 @@ func _ready() -> void:
 		elif arg.begins_with("--talents="):
 			# Testing aid: this many free spins of the talent wheel.
 			for i in arg.trim_prefix("--talents=").to_int():
-				Profile.gems += Talents.DRAW_GEMS
+				Profile.gems += Profile.draw_gems()
 				Profile.gold += Profile.draw_gold()
 				Profile.draw_talent()
 		elif arg == "--legendary":
@@ -271,7 +274,8 @@ func _header(title: String, back := "") -> HBoxContainer:
 	l.add_theme_constant_override("outline_size", 12)
 	UIKit.expand(l)
 	row.add_child(l)
-	row.add_child(UIKit.gold_pill(Profile.gold))
+	_gold_pill = UIKit.gold_pill(Profile.gold)
+	row.add_child(_gold_pill)
 	_content.add_child(row)
 	return row
 
@@ -1438,9 +1442,9 @@ func _loot_cell(p: Dictionary) -> VBoxContainer:
 
 func _build_talents() -> void:
 	var header := _header("Talents")
-	var gem_pill := UIKit.gem_pill(Profile.gems)
-	header.add_child(gem_pill)
-	header.move_child(gem_pill, header.get_child_count() - 2)
+	_gem_pill = UIKit.gem_pill(Profile.gems)
+	header.add_child(_gem_pill)
+	header.move_child(_gem_pill, header.get_child_count() - 2)
 	var body := UIKit.vbox(14)
 	_content.add_child(UIKit.scroller(body))
 	body.add_child(_wheel_card())
@@ -1501,18 +1505,24 @@ func _wheel_card() -> PanelContainer:
 	cost.alignment = BoxContainer.ALIGNMENT_CENTER
 	cost.add_child(UIKit.label("One spin costs", 20, UIKit.TEXT_DIM))
 	cost.add_child(GameIcon.make("ui", "gem", 28))
-	cost.add_child(UIKit.label(str(Talents.DRAW_GEMS), 22, UIKit.PINK.lightened(0.2)))
+	cost.add_child(UIKit.label(str(Profile.draw_gems()), 22, UIKit.PINK.lightened(0.2)))
 	cost.add_child(UIKit.label("and", 20, UIKit.TEXT_DIM))
 	cost.add_child(UIKit.coin(24))
 	cost.add_child(UIKit.label(GameData.short(Profile.draw_gold()), 22, UIKit.GOLD))
 	box.add_child(cost)
+	var rise_at := Talents.next_rise(Profile.level)
+	if rise_at > 0 and Talents.any_open(Profile.talents):
+		var rise := UIKit.label("The price goes up to %d gems at level %d." % [Talents.draw_gems(rise_at), rise_at], 18, UIKit.TEXT_DIM, true)
+		rise.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(rise)
 
 	var note := ""
 	var note_color := UIKit.TEXT_DIM
 	if not Talents.any_open(Profile.talents):
 		note = "Every talent is at its highest level. Well done!"
-	elif Profile.gems < Talents.DRAW_GEMS:
-		note = "You have no gems. Beat a boss (every 5th round) to get one."
+	elif Profile.gems < Profile.draw_gems():
+		var short := Profile.draw_gems() - Profile.gems
+		note = "You need %d more gem%s. Beat bosses (every 5th round) to get them." % [short, "" if short == 1 else "s"]
 		note_color = UIKit.ORANGE.lightened(0.3)
 	elif Profile.gold < Profile.draw_gold():
 		note = "You need %s more gold." % GameData.short(Profile.draw_gold() - Profile.gold)
@@ -1641,13 +1651,18 @@ func _show_talent(id: String) -> void:
 	box.add_child(ok)
 
 
-## Pays for a spin and plays the wheel. The screen behind is refreshed when
-## the wheel closes, so the result is not given away early.
+## Pays for a spin and plays the wheel. The gold and gem counters change
+## right away and stay visible above the wheel. The rest of the screen is
+## refreshed when the wheel closes, so the result is not given away early.
 func _spin_talent_wheel(auto := false) -> void:
 	var draw := Profile.draw_talent()
 	if draw.is_empty():
 		return
 	_close_popups()
+	UIKit.set_pill(_gold_pill, Profile.gold)
+	UIKit.set_pill(_gem_pill, Profile.gems)
+	for pill in [_gold_pill, _gem_pill]:
+		pill.z_index = 1
 	var anim := TalentWheel.new()
 	anim.name = "PopupWheel"
 	anim.auto = auto

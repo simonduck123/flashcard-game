@@ -1,7 +1,7 @@
 class_name Talents
 extends RefCounted
 ## Talents: permanent upgrades that stay for every future run. Clearing
-## rounds drops gems. A gem and some gold buy one spin of the talent wheel
+## rounds drops gems. Gems and some gold buy one spin of the talent wheel
 ## on the Talents tab, and the wheel decides which talent you get. Landing
 ## on a talent you already own levels it up. Which talents you own, and
 ## your gems, are saved in the Profile.
@@ -23,10 +23,14 @@ const RARE_SLICES := [2, 6, 10, 14, 18]
 ## to be legendary.
 const PITY := 30
 
-## One spin costs this many gems, and this much gold times the level's gold
-## growth (GameData.level_gold_mult), so it stays a small share of what a
-## level pays.
+## A spin costs this many gems on level 1, and one more every DRAW_STEP
+## levels, up to DRAW_GEMS_MAX (see draw_gems). Gems don't grow with the
+## level, so the top price stays close to what one cleared level gives. A
+## spin also costs this much gold times the level's gold growth
+## (GameData.level_gold_mult), a small share of what a level pays.
 const DRAW_GEMS := 1
+const DRAW_STEP := 5
+const DRAW_GEMS_MAX := 8
 const DRAW_GOLD := 30.0
 ## Every boss round drops a gem, and the final boss drops more, because the
 ## run ends there and a relic would be wasted. A normal round drops one with
@@ -101,6 +105,17 @@ static func open_ids(tier: String, levels: Dictionary) -> Array:
 ## True if any talent can still be drawn.
 static func any_open(levels: Dictionary) -> bool:
 	return TIER_ORDER.any(func(tier: String) -> bool: return not open_ids(tier, levels).is_empty())
+
+
+## Gems for one spin on global level `level`: 1 on levels 1-5, 2 on levels
+## 6-10, and so on, up to 8 from level 36.
+static func draw_gems(level: int) -> int:
+	return mini(DRAW_GEMS + (level - 1) / DRAW_STEP, DRAW_GEMS_MAX)
+
+
+## The next level where a spin costs more gems, or 0 at the top price.
+static func next_rise(level: int) -> int:
+	return 0 if draw_gems(level) >= DRAW_GEMS_MAX else ((level - 1) / DRAW_STEP + 1) * DRAW_STEP + 1
 
 
 ## Gold for one spin on global level `level`.

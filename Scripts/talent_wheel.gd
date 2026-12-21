@@ -99,7 +99,11 @@ func _ready() -> void:
 	add_child(_top)
 
 	_title = _label("Talent Wheel", 46, Color.WHITE)
+	# On the left, clear of the menu's gold and gem counters, which stay
+	# visible above the wheel.
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_title.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_title.offset_left = 24
 	add_child(_title)
 
 	# The real odds of this spin, counted from the slices on the wheel.
@@ -276,8 +280,8 @@ func _show_talent() -> void:
 		more.pressed.connect(func() -> void: again.emit())
 		buttons.add_child(UIKit.expand(more))
 	panel.add_child(buttons)
-	var left := _label("You have %d gem%s and %s gold. A spin costs %d gem and %s gold." % [Profile.gems, "" if Profile.gems == 1 else "s",
-		GameData.short(Profile.gold), Talents.DRAW_GEMS, GameData.short(Profile.draw_gold())], 18, UIKit.TEXT_DIM)
+	var left := _label("You have %d gem%s and %s gold. The next spin costs %d gem%s and %s gold." % [Profile.gems, "" if Profile.gems == 1 else "s",
+		GameData.short(Profile.gold), Profile.draw_gems(), "" if Profile.draw_gems() == 1 else "s", GameData.short(Profile.draw_gold())], 18, UIKit.TEXT_DIM)
 	left.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_theme_constant_override("outline_size", 0)
 	panel.add_child(left)
