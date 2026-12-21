@@ -14,7 +14,7 @@ signal enemy_killed(enemy: Fighter)
 signal player_hit(enemy: Fighter, amount: int)
 
 const MAX_ENEMIES := 3
-const PLAYER_HP := 100
+const PLAYER_HP := 90
 ## Where things stand, as a fraction of the screen width.
 const ENEMY_SLOTS := [0.5, 0.68, 0.86]
 const PLAYER_GAP := 0.3
@@ -36,6 +36,8 @@ var enemies: Array[Fighter] = []
 var hp_mult := 1.0
 ## How much stronger enemies are on this global level (HP and attack).
 var level_mult := 1.0
+## Extra enemy HP on this level (GameData.enemy_hp_mult).
+var enemy_hp := 1.0
 var slow := 0
 ## Turns taken off every enemy wind-up (the Speed Run blessing).
 var haste := 0
@@ -79,7 +81,7 @@ func spawn_wave(wave: int, speed_bonus := 0) -> void:
 	haste = speed_bonus
 	wave_size = 1
 	var base := wave_stats(wave)
-	base.hp *= level_mult
+	base.hp *= level_mult * enemy_hp
 	base.atk *= level_mult
 	var tier := GameData.boss_tier(wave)
 	if tier != "":

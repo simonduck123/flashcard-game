@@ -58,9 +58,20 @@ const ATTACKS := {
 	"medium": {"name": "Smash", "turns": 2, "mult": 2.5, "color": Color(0.85, 0.5, 0.15)},
 	"heavy": {"name": "HEAVY", "turns": 3, "mult": 4.5, "color": Color(0.9, 0.22, 0.25)},
 }
-## An enemy's light hit, as a share of its round's attack number. Picked so
-## the average damage per turn stays near the old one-hit-every-3-turns.
-const LIGHT_HIT := 0.25
+## An enemy's light hit, as a share of its round's attack number. Raised
+## from 0.25 so enemies hit harder and fights feel more dangerous.
+const LIGHT_HIT := 0.3
+## Extra enemy HP, so fights take more cards: ENEMY_HP on level 1, rising
+## towards ENEMY_HP_LATE over the first levels, where gear and training
+## would otherwise make rounds end in one or two cards.
+const ENEMY_HP := 1.3
+const ENEMY_HP_LATE := 2.6
+const ENEMY_HP_LEVELS := 8.0
+
+
+static func enemy_hp_mult(level: int) -> float:
+	var l := float(clampi(level, 1, MAX_LEVEL) - 1)
+	return ENEMY_HP + (ENEMY_HP_LATE - ENEMY_HP) * (1.0 - exp(-l / ENEMY_HP_LEVELS))
 
 ## Bosses. Rounds 5 and 15 are mini bosses, round 10 a big boss and round
 ## 20, the last of the level, the final boss. Bosses bring escorts: weaker
