@@ -331,14 +331,11 @@ func _answer(side: int) -> void:
 	if run_over:
 		return
 	await get_tree().create_timer(0.25).timeout
-	# A round clear brings a new word. If you also levelled up on that turn,
-	# the weapon/skill pick waits until after your next card, so the two
-	# rewards don't land on top of each other.
-	var wave_over := track.living().is_empty()
-	if pending_levels > 0 and not wave_over:
-		await _level_up_picks()
-	if wave_over:
+	if track.living().is_empty():
+		# Also gives the level up pick, if this card earned one.
 		await _wave_clear()
+	elif pending_levels > 0:
+		await _level_up_picks()
 	if run_over:
 		return
 	_next_card()
@@ -742,8 +739,8 @@ func _relic_pick() -> void:
 	_update_hud()
 
 
-## A round is beaten: pick a new card, and the next round comes. Beating a
-## boss is the only thing that heals.
+## A round is beaten: take any level up pick, then pick a new card, and the
+## next round comes. Beating a boss is the only thing that heals.
 func _wave_clear() -> void:
 	if autoplay:
 		print("CLEAR round %d  cards %d  hp %d/%d" % [wave, wave_cards, track.player.hp, track.player.max_hp])
@@ -772,6 +769,9 @@ func _wave_clear() -> void:
 	if final_boss:
 		await _level_cleared()
 		return
+	# A level up on the winning card pays out now, before the next round.
+	if pending_levels > 0:
+		await _level_up_picks()
 	if boss_round:
 		await _relic_pick()
 	await _new_word_pick()
