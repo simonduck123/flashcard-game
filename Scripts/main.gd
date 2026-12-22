@@ -235,8 +235,6 @@ func _start_wave() -> void:
 		# The encounter of this stretch comes after its 2nd or 3rd fight.
 		encounter_at = wave + randi_range(1, 2)
 	track.spawn_wave(wave)
-	# Shield never carries over: what's left from the last round falls away.
-	track.player.clear_shield()
 	var start_shield := roundi((GameData.ability_value("iron", abilities.get("iron", 0)) + talent_value("armor") + gear_value("shield")) * hp_scale)
 	if start_shield > 0:
 		track.player.add_shield(start_shield)
@@ -745,6 +743,9 @@ func _wave_clear() -> void:
 	if autoplay:
 		print("CLEAR round %d  cards %d  hp %d/%d" % [wave, wave_cards, track.player.hp, track.player.max_hp])
 	wave_cards = 0
+	# Shield falls away as soon as the fight ends, so none is left showing
+	# during the rewards and encounters.
+	track.player.clear_shield()
 	await get_tree().create_timer(0.5).timeout
 	var boss_round := wave % GameData.BOSS_EVERY == 0
 	if boss_round:
