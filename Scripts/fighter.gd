@@ -127,7 +127,7 @@ func heal(amount: int) -> void:
 	queue_redraw()
 
 
-## Drops any shield left over. Called when a new round starts.
+## Drops any shield left over. Called as soon as a round is won.
 func clear_shield() -> void:
 	if shield == 0:
 		return
