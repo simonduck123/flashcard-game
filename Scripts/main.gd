@@ -190,8 +190,9 @@ func _start_run() -> void:
 	_apply_talents()
 	_apply_training()
 
-	# Every run starts with one free skill, and more with Head Start.
-	pending_levels += 1 + int(talent_value("prodigy"))
+	# The starting weapon is the only pick before the first fight, unless the
+	# Head Start talent gives more.
+	pending_levels += int(talent_value("prodigy"))
 	for card in progress.take_fresh(pool, START_DECK):
 		deck.append(_make_card(card))
 
@@ -205,7 +206,7 @@ func _start_run() -> void:
 		weapons.owned = {"sky_lightning": 3, "chain_bolt": 3}
 		pending_levels += 1
 	if pending_levels > 0:
-		await _level_up_picks("A free skill to start")
+		await _level_up_picks("Head Start: a free extra pick")
 	await _start_wave()
 	_next_card()
 
